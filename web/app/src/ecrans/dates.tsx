@@ -1,6 +1,8 @@
 import { useState } from "react"
 import { Trash2 } from "lucide-react"
+import { fr } from "react-day-picker/locale"
 import { Button } from "@/components/ui/button"
+import { Calendar } from "@/components/ui/calendar"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -8,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { toast } from "sonner"
 import { annulerDans } from "./equipes"
-import { LIEUX_CONNUS, dateSuivante, jourSemaine, retirerDate, type DateSaison } from "@/lib/saison"
+import { LIEUX_CONNUS, basculerDate, dateSuivante, formaterDate, lireDate, jourSemaine, retirerDate, type DateSaison } from "@/lib/saison"
 import { ErreursOnglet, MessageErreur, Section, type EcranProps } from "./commun"
 
 // Identifiant tiré au hasard : un compteur repartirait de zéro au rechargement et doublerait ceux du lien.
@@ -32,9 +34,39 @@ export function EcranDates({ saison: s, modifier, erreurs }: EcranProps) {
       return { ...x, [champ]: { ...x[champ], [lieu]: [...liste] } }
     })
 
+  const choisies = s.dates.map((d) => lireDate(d.texte)).filter((d): d is Date => d !== null)
+  // Sans date, le calendrier s'ouvre sur le mois en cours.
+  const premiere = choisies.length ? new Date(Math.min(...choisies.map(Number))) : undefined
+  const cocher = (jour: Date) => {
+    const avant = s
+    const apres = basculerDate(s, jour, nouvelId())
+    modifier(() => apres)
+    if (apres.dates.length < avant.dates.length)
+      toast(`Date ${formaterDate(jour)} retirée, avec ses indisponibilités.`, {
+        duration: 15000,
+        action: { label: "Annuler", onClick: () => annuler(avant, apres) },
+      })
+  }
+
   return (
     <div className="space-y-6">
       <ErreursOnglet erreurs={erreurs} />
+      <Section
+        titre="Calendrier"
+        aide="Cliquez un jour pour l'ajouter aux dates, cliquez une date déjà choisie pour la retirer. Au clavier : les flèches changent de jour, Entrée coche ou décoche. Vous pouvez aussi écrire les dates dans le tableau ci-dessous."
+      >
+        <Calendar
+          mode="multiple"
+          locale={fr}
+          numberOfMonths={3}
+          // Sans les jours des mois voisins : sinon un même jour apparaît deux fois.
+          showOutsideDays={false}
+          defaultMonth={premiere}
+          selected={choisies}
+          onSelect={(_, jour) => cocher(jour)}
+          className="rounded-lg border border-border [--cell-size:--spacing(9)]"
+        />
+      </Section>
       <Section
         titre={`Dates (${s.dates.length})`}
         aide="Une date de réserve a le droit de rester vide : l'outil la remplit autant que possible avec des matchs bonus. Les autres dates sont toujours jouées, avec tous leurs matchs."

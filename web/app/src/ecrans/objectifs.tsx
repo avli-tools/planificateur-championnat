@@ -6,9 +6,11 @@ import { DUREES, OBJECTIFS, TOTAL_MAX, sansDonnees, tempsParObjectif, type Duree
 import { ErreursOnglet, Section, type EcranProps } from "./commun"
 
 export function dureeLisible(secondes: number): string {
-  if (secondes < 3600) return `${Math.round(secondes / 60)} min`
-  const h = Math.floor(secondes / 3600)
-  const m = Math.round((secondes % 3600) / 60)
+  // Arrondi à la minute d'abord : 43 197 s donnent « 12 h », pas « 11 h 60 ».
+  const minutes = Math.round(secondes / 60)
+  if (minutes < 60) return `${minutes} min`
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
   return m ? `${h} h ${String(m).padStart(2, "0")}` : `${h} h`
 }
 

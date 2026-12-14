@@ -262,6 +262,23 @@ export function retirerDate(s: Saison, id: string): Saison {
   }
 }
 
+/** Le calendrier à cocher : retire le jour s'il est déjà une date de la saison
+ *  (avec ce qui le mentionne), sinon l'ajoute à sa place chronologique, au lieu
+ *  de la date qui le précède. Les lignes mal écrites ne bougent pas. */
+export function basculerDate(s: Saison, jour: Date, id: string): Saison {
+  const meme = (d: DateSaison) => lireDate(d.texte)?.getTime() === jour.getTime()
+  const presente = s.dates.find(meme)
+  if (presente) return retirerDate(s, presente.id)
+  const apres = s.dates.findIndex((d) => {
+    const t = lireDate(d.texte)
+    return t !== null && t > jour
+  })
+  const i = apres < 0 ? s.dates.length : apres
+  const avant = s.dates.slice(0, i).findLast((d) => lireDate(d.texte) !== null)
+  const nouvelle: DateSaison = { id, texte: formaterDate(jour), lieu: avant?.lieu ?? s.dates[i]?.lieu ?? "Cazard", matchs: 1, reserve: false }
+  return { ...s, dates: [...s.dates.slice(0, i), nouvelle, ...s.dates.slice(i)] }
+}
+
 /** La date une semaine après la dernière, pour une nouvelle ligne. */
 export function dateSuivante(s: Saison): string {
   const dates = s.dates.map((d) => lireDate(d.texte)).filter((d): d is Date => d !== null)
