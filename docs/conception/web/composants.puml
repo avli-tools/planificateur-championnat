@@ -1,0 +1,52 @@
+@startuml composants-web
+title Version web : qui fait quoi (ADR 003)
+skinparam componentStyle rectangle
+skinparam shadowing false
+
+package "Page (fil principal)" {
+  [App\nonglets, adresse, bandeau] as App
+  [EcranCalcul\naffichage des états] as Ecran
+  [etatCalcul(etat, evenement)\nréducteur pur] as Reducteur
+  [ClientMoteur\nnuméro de requête, un seul worker,\nonerror en panne] as Client
+  [migrer(saison)\nversion du format] as Migrer
+  [valider(saison)\nerreurs immédiates par champ] as Valider
+  [localStorage\ndernier calendrier] as Stockage
+}
+
+package "Worker module (un seul vivant)" {
+  [moteur.worker.ts\ncheck tant qu'on édite, puis run ;\nremplacé après chaque calcul] as Worker
+}
+
+package "Pyodide (Python)" {
+  [web.py\nseason_from_page, Index,\ncheck, run, traduction des erreurs] as Web
+  [config.parse\nprevious_pairs] as Config
+  [resolution.solve\non_schedule : vérifié, mesuré, meilleur\non_stage] as Resolution
+  [validateur\ncheck, score] as Validateur
+  [diagnostic.diagnose\n(options, fallback_options)] as Diagnostic
+  [SeasonModel\noptimize : deadline, rappels\nfixtures_from(valeurs)] as Modele
+  [HighsBackend\nsolve(..., on_tick, on_solution)\nabonné le temps d'un run()] as Highs
+  [export\ncsv_text, markdown] as Export
+}
+
+cloud "jsDelivr\nPyodide 314.0.8" as CDN
+
+App --> Valider
+App --> Migrer
+App --> Ecran
+Ecran --> Client : lancer(saison, durée)\narrêter()
+Client --> Reducteur : événement
+Reducteur --> Ecran : état
+Client --> Stockage : à chaque « calendrier »
+Client ..> Worker : check | run (page JSON, durée, requete)
+Worker ..> Client : événements (requete, phase)
+Worker --> CDN : import pyodide.mjs\n(sans la saison)
+Worker --> Web : check(page)\nrun(page, durée, send)
+Web --> Config
+Web --> Resolution
+Web --> Diagnostic
+Web --> Export
+Resolution --> Modele
+Resolution --> Validateur
+Diagnostic --> Resolution
+Modele --> Highs
+@enduml

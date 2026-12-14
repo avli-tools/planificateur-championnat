@@ -1,0 +1,56 @@
+@startuml sequence-calcul-web
+title Un calcul dans la page : vérification, étapes, arrêt (ADR 003)
+autonumber
+actor "Responsable" as P
+participant "EcranCalcul" as E
+participant "ClientMoteur" as C
+participant "worker\n(le seul vivant)" as W
+participant "web.py" as Y
+participant "resolution" as R
+participant "validateur" as V
+participant "HighsBackend" as H
+
+note over C : le worker déjà chargé pour check devient le worker de calcul ;\nchaque demande porte un numéro, les réponses périmées sont ignorées
+P -> E : Lancer le calcul
+E -> C : lancer(saison migrée, durée)
+C -> W : run(JSON, durée, requete)
+W -> Y : run(page, durée, send)
+Y -> Y : season_from_page : Season + Index (identifiants)\nbudget = min(durée, 12 h / n), deadline
+Y --> C : signe_de_vie (phase calcul)
+Y -> R : solve(season, Options(on_tick, deadline), on_progress, on_schedule)
+loop chaque objectif i
+  R -> Y : on_progress(i, n, nom, restant)
+  Y --> C : etape (nom)
+  R -> H : solve(expr, ..., on_tick, on_solution)\n(abonné pour ce run seulement)
+  loop pendant HiGHS
+    H -> Y : on_tick
+    Y --> C : signe_de_vie (au plus toutes les 5 s)
+    H -> R : on_solution(valeurs)
+    R -> V : check, score de fixtures_from(valeurs)
+    alt valable et strictement meilleur sur l'objectif i
+      R -> Y : on_schedule(i, calendrier, non prouvé)
+      Y --> C : calendrier (étapes, résumé, CSV, Markdown, identifiants)
+      C -> C : localStorage
+    end
+  end
+  R -> V : check, score du calendrier de fin d'étape
+  R -> Y : on_schedule si meilleur ; on_stage(Stage)
+  Y --> C : etape_finie (valeur, prouvée)
+end
+alt calcul mené à son terme
+  Y --> C : fin (statut, étapes)
+  C --> E : termine, ou sans_resultat si inconnu
+  C -> W : terminate() ; nouveau worker pour check
+else la personne arrête
+  P -> E : Arrêter et garder le meilleur calendrier
+  E -> C : arreter()
+  C -> W : terminate() ; nouveau worker pour check
+  C --> E : arrete, dernier calendrier reçu
+else aucun calendrier possible
+  Y --> C : impossible préliminaire (vérifications rapides)
+  Y -> Y : diagnose(season, options (deadline 30 min), fallback « Rapide »)
+  Y --> C : signe_de_vie, etape, calendrier (phase diagnostic puis provisoire)
+  Y --> C : impossible (possibilités avec identifiants, structurel, inconnu)
+  C --> E : impossible ; le calendrier provisoire n'entre pas dans localStorage
+end
+@enduml
