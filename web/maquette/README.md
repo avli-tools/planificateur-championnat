@@ -6,7 +6,7 @@ produits sont fictifs. Le parcours et les choix d'ergonomie sont décrits dans
 
 Publiée par GitHub Actions sur
 <https://avli-tools.github.io/planificateur-championnat/maquette/> à chaque
-modification de `web/maquette/` dans `main`.
+push sur `main` ou sur la branche `prototype-highs`.
 
 ## Lancer en local
 

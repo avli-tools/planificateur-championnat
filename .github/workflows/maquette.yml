@@ -1,12 +1,12 @@
 # Construit la maquette web et la publie sur GitHub Pages, sous /maquette/.
-# Sur une pull request, la maquette est seulement construite (vérification) ;
-# elle n'est publiée qu'après fusion dans main, ou à la demande.
+# Elle est publiée à chaque push sur main et sur prototype-highs (branche de la
+# pull request en cours, autorisée dans l'environnement github-pages), ou à la
+# demande. Sur une pull request, elle est seulement construite (vérification).
 name: Maquette web
 
 on:
   push:
-    branches: [main]
-    paths: ["web/maquette/**", ".github/workflows/maquette.yml"]
+    branches: [main, prototype-highs]
   pull_request:
     paths: ["web/maquette/**", ".github/workflows/maquette.yml"]
   workflow_dispatch:
@@ -14,8 +14,9 @@ on:
 permissions:
   contents: read
 
+# Une seule publication à la fois : la plus récente l'emporte.
 concurrency:
-  group: pages-${{ github.ref }}
+  group: pages-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
