@@ -1,0 +1,34 @@
+@startuml etats-calcul-web
+title États de l'onglet Calcul : etatCalcul(etat, evenement) (ADR 003)
+hide empty description
+[*] --> chargement : onglet Calcul ouvert
+[*] --> garde : calendrier gardé pour cette saison
+garde --> chargement : l'afficher ou le jeter
+chargement --> verification : pret
+chargement --> panne : panne / jsDelivr injoignable
+verification --> pret : verification sans erreur
+verification --> refusee : verification avec erreurs
+refusee --> verification : saison modifiée
+pret --> verification : saison modifiée
+pret --> en_cours : lancer (worker de calcul neuf)
+en_cours --> en_cours : etape / signe_de_vie / calendrier
+en_cours --> termine : fin (optimal ou faisable)
+en_cours --> sans_resultat : fin (inconnu)
+en_cours --> arrete : arrêter (après au moins un calendrier)
+en_cours --> verification : arrêter (aucun calendrier encore)
+en_cours --> impossible : impossible
+en_cours --> refusee : erreurs
+en_cours --> panne : panne, aucun calendrier
+en_cours --> arrete : panne après un calendrier (message)
+termine --> verification : recommencer
+arrete --> verification : recommencer
+sans_resultat --> verification : durée plus longue
+impossible --> verification : possibilité appliquée
+panne --> chargement : réessayer
+note right of en_cours
+  saison en lecture seule ;
+  événements d'une requête périmée ignorés ;
+  dernier calendrier valable dans localStorage ;
+  silence de plus de 60 s : avertissement
+end note
+@enduml

@@ -1,267 +1,377 @@
-"""CP-SAT model of a season: variables, mandatory constraints and objective terms.
+"""The season as a linear model, written once for every solver (ADR 002).
 
-Notation: ``t`` indexes teams, ``d`` dates, ``p`` unordered pairs of teams.
-An *engagement* is playing or organizing on a date.
+The formulation and the reasons behind it are in ``docs/conception/formulation-milp.md``.
+The model knows no objective: ``objectifs`` builds them from the building blocks below
+(``play``, ``help``, ``engagement``, ``gaps``, ``ranks``), and ``memo`` shares the
+auxiliary variables between objectives.
+
+Notation: ``t`` indexes teams, ``d`` dates, ``p`` unordered pairs of teams, ``k`` ranks.
 """
 
 import itertools
-from dataclasses import dataclass, field
+import math
+import time
+from collections.abc import Callable
+from dataclasses import replace
 
-from ortools.sat.python import cp_model
+from planificateur.adaptateurs import Backend
+from planificateur.calendrier import Fixture
+from planificateur.config import Load, Season
+from planificateur.lineaire import Lin, total, weighted
+from planificateur.solveur import Outcome, SoftConstraint, local_constraints
 
-from planificateur.config import Season, format_date
-
-
-@dataclass
-class SoftConstraint:
-    """A local constraint that the diagnostic may drop; ``kept`` is true when it holds."""
-
-    kind: str  # "indisponibilite", "presence", "rencontre_interdite", "match_fixe"
-    item: object  # the (team, date), pair or FixedMatch from the Season
-    description: str
-    kept: cp_model.IntVar
-
-    @property
-    def key(self) -> tuple[str, object]:
-        return (self.kind, self.item)
+INF = math.inf
 
 
-@dataclass
-class MinGap:
-    """Smallest gap in days between two events of a same team: overall and per team."""
-
-    overall: cp_model.IntVar
-    per_team: list[cp_model.IntVar]
-
-
-@dataclass
 class SeasonModel:
-    season: Season
-    model: cp_model.CpModel
-    days: list[int]  # day number of each date, relative to the first date
-    pairs: list[tuple[int, int]]
-    match: dict[tuple[int, int], cp_model.IntVar]  # (p, d)
-    plays: dict[tuple[int, int], cp_model.IntVar]  # (t, d)
-    organizes: dict[tuple[int, int], cp_model.IntVar]  # (t, d)
-    soft: list[SoftConstraint] = field(default_factory=list)
-    # Objective terms, filled by add_objectives().
-    engagement_gap: MinGap | None = None
-    match_gap: MinGap | None = None
-    regularity_cost: cp_model.LinearExpr | None = None
+    def __init__(self, season: Season, backend: Backend, relax_local: bool = False):
+        self.season = season
+        self.backend = backend
+        self._infeasible = False  # a constant constraint is false: no schedule at all
+        self._memo: dict[object, object] = {}
 
-    @property
-    def n_teams(self) -> int:
-        return len(self.season.teams)
+        teams, dates = season.teams, season.dates
+        self.n_teams, self.n_dates = len(teams), len(dates)
+        self.days = [(date - dates[0]).days for date in dates]
+        self.pairs = list(itertools.combinations(range(self.n_teams), 2))
+        self.team_index = {name: t for t, name in enumerate(teams)}
+        self.date_index = {date: d for d, date in enumerate(dates)}
+        self.pair_index = {pair: p for p, pair in enumerate(self.pairs)}
+        T, D, P = range(self.n_teams), range(self.n_dates), range(len(self.pairs))
+        m = season.matches_per_team
 
-    @property
-    def n_dates(self) -> int:
-        return len(self.season.dates)
+        # Decisions: a match of each pair on each date, the helper of each date, bonus.
+        self.x = {(p, d): self.new_var() for p in P for d in D}
+        self.a = {(t, d): self.new_var() for t in T for d in D} if season.has_helpers else {}
+        self.bonus = {self.team_index[name]: self.new_var() for name in sorted(season.bonus)}
+        own = [[p for p, pair in enumerate(self.pairs) if t in pair] for t in T]
+
+        # jouer[t,d]: a column, not an expression (four times fewer non-zeros, ADR 002).
+        self._play: dict[tuple[int, int], Lin] = {}
+        for t in T:
+            for d in D:
+                var = self.new_var(0, 1, integer=False)
+                self.add(var - total(self.x[p, d] for p in own[t]), 0, 0)
+                self._play[t, d] = var
+
+        # Played dates: always on a mandatory date; a reserve date may stay empty.
+        self.played: list[Lin] = []
+        for d, date in enumerate(dates):
+            matches = total(self.x[p, d] for p in P)
+            capacity = season.matches_on(date)
+            if date not in season.reserve:
+                self.add(matches, capacity, capacity)
+                self.played.append(Lin(const=1))
+            else:
+                self.add(matches, -INF, capacity)
+                if capacity == 1:
+                    self.played.append(matches)
+                else:
+                    j = self.new_var()
+                    self.add(j - matches, -INF, 0)
+                    self.played.append(j)
+
+        for d in D:
+            if season.has_helpers:
+                self.add(total(self.a[t, d] for t in T) - self.played[d], 0, 0)
+                for t in T:
+                    # Help or play, at most one match, only on a played date.
+                    self.add(self.engagement(t, d) - self.played[d], -INF, 0)
+            else:
+                for t in T:
+                    self.add(self.play(t, d) - self.played[d], -INF, 0)
+
+        for t in T:
+            extra = self.bonus.get(t, 0)
+            self.add(total(self.play(t, d) for d in D) - extra, m, m)
+            if season.has_helpers:
+                helps = total(self.a[t, d] for d in D)
+                if season.helps_per_team is not None:
+                    k = season.helps_per_team
+                    self.add(helps, k, k)
+                else:
+                    # ⌊U/n⌋ or ⌈U/n⌉ helps, U the number of dates played.
+                    n, played = self.n_teams, total(self.played)
+                    self.add(helps * n - played, -(n - 1), n - 1)
+            self._load(season.match_load, lambda d, t=t: self.play(t, d))
+            load = season.engagement_load
+            if load is not None:
+                self._load(load, lambda d, t=t: self.engagement(t, d))
+        for p in P:
+            self.add(total(self.x[p, d] for d in D), -INF, 1)
+
+        # Local constraints: each holds while its "kept" variable is 1 (the constant 1
+        # when it cannot be dropped).
+        self.soft: list[SoftConstraint] = []
+        self.kept: dict[tuple[str, object], Lin] = {}
+        for constraint in local_constraints(season):
+            if relax_local:
+                kept = self.new_var()
+                self.soft.append(constraint)
+                self.kept[constraint.key] = kept
+            else:
+                kept = Lin(const=1)
+            self._local(constraint, kept)
+
+    # Building blocks ---------------------------------------------------------------------
+
+    def new_var(self, low: float = 0, high: float = 1, integer: bool = True) -> Lin:
+        return Lin.var(self.backend.new_var(low, high, integer))
+
+    def add(self, expr: Lin, low: float, high: float) -> None:
+        """``low ≤ expr ≤ high``; a constant one is checked here, never sent to the solver."""
+        if expr.is_constant():
+            if not low - 1e-9 <= expr.const <= high + 1e-9:
+                self._infeasible = True
+            return
+        self.backend.add(expr, low, high)
+
+    def memo(self, key: object, factory: Callable[[], object]) -> object:
+        if key not in self._memo:
+            self._memo[key] = factory()
+        return self._memo[key]
+
+    def play(self, t: int, d: int) -> Lin:
+        return self._play[t, d]
+
+    def help(self, t: int, d: int) -> Lin:
+        return self.a[t, d] if self.a else Lin()
+
+    def engagement(self, t: int, d: int) -> Lin:
+        return self.play(t, d) + self.help(t, d) if self.a else self.play(t, d)
+
+    def match_bounds(self, t: int) -> tuple[int, int]:
+        m = self.season.matches_per_team
+        return m, m + (t in self.bonus)
+
+    def engagement_bounds(self, t: int) -> tuple[int, int]:
+        low, high = self.match_bounds(t)
+        if not self.season.has_helpers:
+            return low, high
+        h_low, h_high = self.season.helps_bounds()
+        return low + h_low, high + h_high
 
     def windows(self, length: int) -> list[list[int]]:
-        """For each date, the dates that fall less than ``length`` days after it (itself included).
-
-        Any two dates closer than ``length`` days belong to a common window, so
-        "at most one per window" is exactly "no two closer than ``length`` days".
-        """
-        result = []
+        """Maximal runs of consecutive dates spanning less than ``length`` days."""
+        result, last_end = [], -1
         for start in range(self.n_dates):
-            window = [
-                d for d in range(start, self.n_dates) if self.days[d] - self.days[start] < length
-            ]
-            if len(window) > 1:
-                result.append(window)
+            end = start
+            while end + 1 < self.n_dates and self.days[end + 1] - self.days[start] < length:
+                end += 1
+            if end > start and end > last_end:  # not inside the previous window
+                result.append(list(range(start, end + 1)))
+            last_end = max(last_end, end)
         return result
 
-
-def build(season: Season, relax_local: bool = False) -> SeasonModel:
-    """Build the model with every mandatory constraint.
-
-    With ``relax_local``, the local constraints (unavailability, forced presence,
-    forbidden or required pair, fixed match) are only enforced when their ``kept`` literal is
-    true, so that the diagnostic can find which ones to drop.
-    """
-    model = cp_model.CpModel()
-    teams, dates = season.teams, season.dates
-    n_teams, n_dates = len(teams), len(dates)
-    team_index = {name: t for t, name in enumerate(teams)}
-    date_index = {date: d for d, date in enumerate(dates)}
-    days = [(date - dates[0]).days for date in dates]
-    pairs = list(itertools.combinations(range(n_teams), 2))
-    pair_index = {pair: p for p, pair in enumerate(pairs)}
-
-    match = {
-        (p, d): model.new_bool_var(f"match_{a}_{b}_{d}")
-        for p, (a, b) in enumerate(pairs)
-        for d in range(n_dates)
-    }
-    plays = {
-        (t, d): model.new_bool_var(f"plays_{t}_{d}") for t in range(n_teams) for d in range(n_dates)
-    }
-    organizes = {
-        (t, d): model.new_bool_var(f"organizes_{t}_{d}")
-        for t in range(n_teams)
-        for d in range(n_dates)
-    }
-    sm = SeasonModel(season, model, days, pairs, match, plays, organizes)
-
-    # Link: a team plays on a date iff one of its pairs plays then (at most one match per team).
-    for t in range(n_teams):
-        own = [p for p, pair in enumerate(pairs) if t in pair]
-        for d in range(n_dates):
-            model.add(plays[t, d] == sum(match[p, d] for p in own))
-
-    for d in range(n_dates):
-        model.add(sum(match[p, d] for p in range(len(pairs))) == season.matches_per_date)
-        # (7) One organizer per date, who does not play that evening.
-        model.add_exactly_one(organizes[t, d] for t in range(n_teams))
-        for t in range(n_teams):
-            model.add_at_most_one(plays[t, d], organizes[t, d])
-
-    for t in range(n_teams):
-        # (1) Exactly N matches.
-        model.add(sum(plays[t, d] for d in range(n_dates)) == season.matches_per_team)
-        # (7) Every team organizes the same number of times.
-        model.add(sum(organizes[t, d] for d in range(n_dates)) == season.organizations_per_team)
-        # (8) Engagement load: at most M engagements in any period of P days.
-        load = season.engagement_load
-        for window in sm.windows(load.days):
+    def _load(self, load: Load, event: Callable[[int], Lin]) -> None:
+        """At most ``load.maximum`` events in any period of ``load.days`` days."""
+        for window in self.windows(load.days):
             if len(window) > load.maximum:
-                model.add(sum(plays[t, d] + organizes[t, d] for d in window) <= load.maximum)
-        # (9) Match load: at most M matches in any period of P days.
-        load = season.match_load
-        for window in sm.windows(load.days):
-            if len(window) > load.maximum:
-                model.add(sum(plays[t, d] for d in window) <= load.maximum)
+                self.add(total(event(d) for d in window), -INF, load.maximum)
 
-    # (2) Two teams meet at most once.
-    for p in range(len(pairs)):
-        model.add(sum(match[p, d] for d in range(n_dates)) <= 1)
-
-    def local(kind: str, item: object, description: str):
-        """Enforcement literals for a local constraint (none when it is hard)."""
-        if not relax_local:
-            return []
-        kept = model.new_bool_var(f"kept_{len(sm.soft)}")
-        sm.soft.append(SoftConstraint(kind, item, description, kept))
-        return [kept]
-
-    # (3) Unavailability: neither play nor organize.
-    for name, date in sorted(season.unavailable, key=lambda x: (x[1], team_index[x[0]])):
-        t, d = team_index[name], date_index[date]
-        enforce = local(
-            "indisponibilite", (name, date), f"{name} indisponible le {format_date(date)}"
-        )
-        model.add(plays[t, d] + organizes[t, d] == 0).only_enforce_if(enforce)
-
-    # (4) Forced presence: must play.
-    for name, date in sorted(season.forced, key=lambda x: (x[1], team_index[x[0]])):
-        t, d = team_index[name], date_index[date]
-        enforce = local("presence", (name, date), f"{name} doit jouer le {format_date(date)}")
-        model.add(plays[t, d] == 1).only_enforce_if(enforce)
-
-    # (5) Forbidden pairs never meet.
-    for a, b in sorted(season.forbidden_pairs, key=lambda x: (team_index[x[0]], team_index[x[1]])):
-        p = pair_index[team_index[a], team_index[b]]
-        enforce = local("rencontre_interdite", (a, b), f"{a} et {b} ne doivent pas s'affronter")
-        model.add(sum(match[p, d] for d in range(n_dates)) == 0).only_enforce_if(enforce)
-
-    # (5b) Required pairs meet once, on a date chosen by the solver.
-    for a, b in sorted(season.required_pairs, key=lambda x: (team_index[x[0]], team_index[x[1]])):
-        p = pair_index[team_index[a], team_index[b]]
-        enforce = local("rencontre_imposee", (a, b), f"{a} et {b} doivent s'affronter")
-        model.add(sum(match[p, d] for d in range(n_dates)) == 1).only_enforce_if(enforce)
-
-    # (6) Fixed matches (and organizer, if given).
-    for fixed in season.fixed_matches:
-        a, b = fixed.teams
-        p, d = pair_index[team_index[a], team_index[b]], date_index[fixed.date]
-        description = f"match fixé {a} – {b} le {format_date(fixed.date)}"
-        if fixed.organizer:
-            description += f" (organisation : {fixed.organizer})"
-        enforce = local("match_fixe", fixed, description)
-        model.add(match[p, d] == 1).only_enforce_if(enforce)
-        if fixed.organizer:
-            model.add(organizes[team_index[fixed.organizer], d] == 1).only_enforce_if(enforce)
-
-    return sm
-
-
-def add_objectives(sm: SeasonModel) -> None:
-    """Create the objective terms (the solver sets the objective itself, stage by stage).
-
-    - ``engagement_gap``: smallest gap, in days, between two engagements of a team
-      (overall, and per team so that their sum can be maximized as a tie-break);
-    - ``match_gap``: the same for matches only;
-    - ``regularity_cost``: distance between each match and its ideal position.
-    """
-    season = sm.season
-    engagements = _sequence(
-        sm, lambda t, d: sm.plays[t, d] + sm.organizes[t, d], season.engagements_per_team, "eng"
-    )
-    matches = _sequence(sm, lambda t, d: sm.plays[t, d], season.matches_per_team, "match")
-    sm.engagement_gap = _min_gap(sm, engagements, "engagement")
-    sm.match_gap = _min_gap(sm, matches, "match")
-
-    # Regularity: the k-th match (k = 1..N) ideally falls at k * L / (N + 1) days from the start.
-    # Costs are scaled by (N + 1) to stay integral: cost = |(N + 1) * day - k * L|.
-    n_matches, length = season.matches_per_team, season.length_days
-    sm.regularity_cost = sum(
-        abs((n_matches + 1) * sm.days[d] - (k + 1) * length) * literal
-        for ranks in matches.ranks
-        for (d, k), literal in ranks.items()
-    )
-
-
-@dataclass
-class _Sequence:
-    """Events of each team in chronological order."""
-
-    ranks: list[dict[tuple[int, int], cp_model.IntVar]]  # per team: (d, k) <=> k-th event on d
-    days: list[list[cp_model.IntVar]]  # per team: day number of the k-th event
-
-
-def _sequence(sm: SeasonModel, event, count: int, name: str) -> _Sequence:
-    """Number the ``count`` events of each team: ``event(t, d)`` is 1 if t has one on date d."""
-    model, n_dates = sm.model, sm.n_dates
-    sequence = _Sequence([], [])
-    for t in range(sm.n_teams):
-        ranks = {}
-        before = model.new_constant(0)  # number of events of t strictly before d
-        for d in range(n_dates):
-            # The k-th event (0-based) needs k earlier dates and count - k - 1 later ones.
-            possible = range(max(0, count - (n_dates - d)), min(count, d + 1))
-            here = []
-            for k in possible:
-                rank = model.new_bool_var(f"{name}_rank_{t}_{d}_{k}")
-                model.add(before == k).only_enforce_if(rank)
-                ranks[d, k] = rank
-                here.append(rank)
-            model.add(sum(here) == event(t, d))
-            after = model.new_int_var(0, count, f"{name}_count_{t}_{d}")
-            model.add(after == before + event(t, d))
-            before = after
-        days = []
-        for k in range(count):
-            model.add_exactly_one(lit for (d, j), lit in ranks.items() if j == k)
-            day = model.new_int_var(0, sm.days[-1], f"{name}_day_{t}_{k}")
-            model.add(day == sum(sm.days[d] * lit for (d, j), lit in ranks.items() if j == k))
-            days.append(day)
-        sequence.ranks.append(ranks)
-        sequence.days.append(days)
-    return sequence
-
-
-def _min_gap(sm: SeasonModel, sequence: _Sequence, name: str) -> MinGap:
-    """Smallest gap between two consecutive events, per team and overall."""
-    model, horizon = sm.model, sm.days[-1]
-    per_team = []
-    for t, days in enumerate(sequence.days):
-        gap = model.new_int_var(0, horizon, f"{name}_gap_{t}")
-        if len(days) < 2:
-            model.add(gap == 0)
+    def _local(self, constraint: SoftConstraint, kept: Lin) -> None:
+        kind, item = constraint.kind, constraint.item
+        D = range(self.n_dates)
+        if kind == "indisponibilite":
+            t, d = self.team_index[item[0]], self.date_index[item[1]]
+            self.add(self.engagement(t, d) + kept, -INF, 1)
+        elif kind == "presence":
+            t, d = self.team_index[item[0]], self.date_index[item[1]]
+            self.add(self.play(t, d) - kept, 0, INF)
+        elif kind in ("rencontre_interdite", "rencontre_imposee"):
+            p = self.pair_index[self.team_index[item[0]], self.team_index[item[1]]]
+            meetings = total(self.x[p, d] for d in D)
+            if kind == "rencontre_interdite":
+                self.add(meetings + kept, -INF, 1)
+            else:
+                self.add(meetings - kept, 0, INF)
+        elif kind == "match_fixe":
+            a, b = item.teams
+            p = self.pair_index[self.team_index[a], self.team_index[b]]
+            d = self.date_index[item.date]
+            self.add(self.x[p, d] - kept, 0, INF)
+            if item.helper:
+                self.add(self.help(self.team_index[item.helper], d) - kept, 0, INF)
+        elif kind == "equipe_du_lieu":
+            venue, date = item
+            d = self.date_index[date]
+            home = {self.team_index[name] for name in self.season.home_teams[venue]}
+            for p, pair in enumerate(self.pairs):
+                if not home & set(pair):
+                    self.add(self.x[p, d] + kept, -INF, 1)
         else:
-            model.add_min_equality(gap, [b - a for a, b in itertools.pairwise(days)])
-        per_team.append(gap)
-    overall = model.new_int_var(0, horizon, f"{name}_gap")
-    model.add_min_equality(overall, per_team)
-    return MinGap(overall, per_team)
+            raise ValueError(f"Contrainte locale inconnue : {kind}")
+
+    def gaps(self, kind: str) -> tuple[Lin, list[Lin]]:
+        """Smallest gap between two events of a team (``matchs`` or ``engagements``):
+        overall and per team, with thresholds; match gaps are capped."""
+        return self.memo(("gaps", kind), lambda: self._gaps(kind))
+
+    def _gaps(self, kind: str) -> tuple[Lin, list[Lin]]:
+        season = self.season
+        T = range(self.n_teams)
+        if kind == "matchs":
+            event, bounds, cap = self.play, self.match_bounds, season.match_gap_cap
+            loads = [season.match_load]
+            if not season.has_helpers and season.engagement_load is not None:
+                loads.append(season.engagement_load)
+        else:
+            event, bounds, cap = self.engagement, self.engagement_bounds, None
+            loads = [season.engagement_load] if season.engagement_load is not None else []
+        least = min(bounds(t)[0] for t in T)
+        if least < 2:
+            return Lin(), [Lin() for _ in T]
+        bound = self.days[-1] // (least - 1)  # so many events cannot be spread further
+        possible = sorted({b - a for a, b in itertools.combinations(self.days, 2) if b > a})
+        thresholds = [v for v in possible if v <= bound]
+        if cap is not None:
+            reachable = any(cap <= v for v in thresholds)
+            thresholds = [v for v in thresholds if v < cap] + ([cap] if reachable else [])
+        steps = [v - u for u, v in zip([0, *thresholds], thresholds, strict=False)]
+        V = range(len(thresholds))
+        z = {(t, i): self.new_var() for t in T for i in V}  # "every gap of t is ≥ v_i"
+        overall_z = [self.new_var() for _ in V]
+
+        # For each window, the smallest threshold it must respect (larger ones follow).
+        windows: dict[tuple[int, ...], int] = {}
+        for i, v in enumerate(thresholds):
+            for window in self.windows(v):
+                windows.setdefault(tuple(window), i)
+        for window, i in windows.items():
+            span = self.days[window[-1]] - self.days[window[0]]
+            limit = len(window)
+            for load in loads:
+                if span < load.days:
+                    limit = min(limit, load.maximum)
+            for t in T:
+                capacity = min(limit, bounds(t)[1])
+                if capacity <= 1:
+                    continue  # at most one event there anyway
+                self.add(
+                    total(event(t, d) for d in window) + z[t, i] * (capacity - 1), -INF, capacity
+                )
+        for t in T:
+            for i in V[1:]:
+                self.add(z[t, i] - z[t, i - 1], -INF, 0)
+            for i in V:
+                self.add(overall_z[i] - z[t, i], -INF, 0)
+        per_team = [weighted((steps[i], z[t, i]) for i in V) for t in T]
+        overall = weighted((steps[i], overall_z[i]) for i in V)
+        return overall, per_team
+
+    def ranks(self) -> Lin:
+        """Distance of each match to its ideal position, scaled by m + 1 to stay integral.
+
+        Rank k < m: ideal position (k+1)·L/(m+1); the bonus match (rank m, bonus teams
+        only) is the last one, ideal at L.
+        """
+        return self.memo("ranks", self._ranks)
+
+    def _ranks(self) -> Lin:
+        m, length = self.season.matches_per_team, self.season.length_days
+        D = range(self.n_dates)
+        cost = []
+        for t in range(self.n_teams):
+            count = m + (t in self.bonus)
+            rank: dict[tuple[int, int], Lin] = {}  # (d, k): d holds the k-th match of t
+            for k in range(m):
+                for d in range(k, self.n_dates - (m - k) + 1):
+                    rank[d, k] = self.new_var()
+            if count > m:
+                for d in range(m, self.n_dates):
+                    rank[d, m] = self.new_var()
+            for d in D:
+                here = total(rank[d, k] for k in range(count) if (d, k) in rank)
+                self.add(here - self.play(t, d), 0, 0)
+            for k in range(count):
+                matches = total(rank[d, k] for d in D if (d, k) in rank)
+                self.add(matches - (1 if k < m else self.bonus[t]), 0, 0)
+            # The (k+1)-th match comes after the k-th: by each date, no more (k+1)-th
+            # matches than k-th ones the date before. Running sums keep this linear in
+            # the number of dates (prefix sums made it quadratic, half the model).
+            running: list[list[Lin]] = []
+            for k in range(count):
+                sums, previous = [], Lin()
+                for d in D:
+                    if (d, k) in rank:
+                        current = self.new_var(0, 1, integer=False)
+                        self.add(current - previous - rank[d, k], 0, 0)
+                        previous = current
+                    sums.append(previous)
+                running.append(sums)
+            for k in range(count - 1):
+                for d in D:
+                    earlier = running[k][d - 1] if d else Lin()
+                    self.add(running[k + 1][d] - earlier, -INF, 0)
+            for (d, k), var in rank.items():
+                if k < m:
+                    coefficient = abs((m + 1) * self.days[d] - (k + 1) * length)
+                else:
+                    coefficient = (m + 1) * (length - self.days[d])
+                if coefficient:
+                    cost.append(var * coefficient)
+        return total(cost)
+
+    # Solving -----------------------------------------------------------------------------
+
+    def optimize(
+        self,
+        expr: Lin | None,
+        maximize: bool,
+        options,
+        on_solution: Callable[[list[float]], None] | None = None,
+    ) -> Outcome:
+        """Solve; ``expr`` None means: any feasible schedule.
+
+        ``options.deadline`` (an instant of ``time.monotonic``) bounds the time limit:
+        the only place where it is applied (ADR 003, point 10).
+        """
+        if self._infeasible:
+            return Outcome("impossible")
+        if options.deadline is not None:
+            left = options.deadline - time.monotonic()
+            if left <= 0:
+                return Outcome("inconnu")
+            options = replace(options, time_limit=min(options.time_limit, left))
+        outcome = self.backend.solve(
+            expr, maximize, options, on_tick=options.on_tick, on_solution=on_solution
+        )
+        if outcome.found:
+            # The next solve starts from this schedule; the solver completes the rest.
+            decisions = [*self.x.values(), *self.a.values(), *self.bonus.values()]
+            columns = [next(iter(v.terms)) for v in decisions]
+            self.backend.hint({c: round(self.backend.value(c)) for c in columns})
+        return outcome
+
+    def _on(self, expr: Lin) -> bool:
+        return (
+            sum(coef * self.backend.value(c) for c, coef in expr.terms.items()) + expr.const > 0.5
+        )
+
+    def fixtures(self) -> list[Fixture]:
+        """The schedule of the last solution found."""
+        return self._fixtures(self.backend.value)
+
+    def fixtures_from(self, values: list[float]) -> list[Fixture]:
+        """The schedule of a vector of column values (an improving solution, ADR 003)."""
+        return self._fixtures(values.__getitem__)
+
+    def _fixtures(self, value: Callable[[int], float]) -> list[Fixture]:
+        def on(expr: Lin) -> bool:
+            return sum(coef * value(c) for c, coef in expr.terms.items()) + expr.const > 0.5
+
+        season = self.season
+        result = []
+        for d, date in enumerate(season.dates):
+            helper = None
+            if self.a:
+                helper = next(
+                    (season.teams[t] for t in range(self.n_teams) if on(self.a[t, d])), None
+                )
+            for p, (a, b) in enumerate(self.pairs):
+                if on(self.x[p, d]):
+                    result.append(Fixture(date, season.teams[a], season.teams[b], helper))
+        return result
+
+    def dropped(self) -> list[SoftConstraint]:
+        return [s for s in self.soft if not self._on(self.kept[s.key])]

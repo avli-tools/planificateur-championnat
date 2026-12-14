@@ -5,15 +5,26 @@ import io
 from pathlib import Path
 
 from planificateur.calendrier import Fixture
-from planificateur.config import Season, format_date
-from planificateur.validateur import Summary
+from planificateur.config import PROVISIONAL_LINE_START, Season, format_date
+from planificateur.validateur import Summary, bonus_matches, score
 
 _WEEKDAYS = ("lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim.")
-HEADER = ("Date", "Équipe 1", "Équipe 2", "Équipe organisatrice")
+HEADER = ("Date", "Lieu", "Équipe 1", "Équipe 2", "Équipe aide")
+# Headers this tool wrote in earlier versions: such files may be regenerated.
+PROVISIONAL_CSV_LINE = f"{PROVISIONAL_LINE_START} : il ne respecte pas toutes les contraintes"
+_OWN_CSV_HEADERS = (
+    ";".join(HEADER),
+    PROVISIONAL_CSV_LINE,
+    "Date;Équipe 1;Équipe 2;Équipe organisatrice",
+)
 MARKDOWN_TITLE = "# Calendrier — "
 
 
-class OverwriteError(Exception):
+class OutputError(Exception):
+    """The schedule could not be written; the message says why, in French."""
+
+
+class OverwriteError(OutputError):
     """The output path holds a file that this tool did not generate."""
 
 
@@ -39,50 +50,89 @@ def markdown(
 ) -> str:
     lines = [f"{MARKDOWN_TITLE}{season.name}", ""]
     if warnings:
-        lines += ["> ⚠️ **Calendrier provisoire** : il ne respecte pas toutes les contraintes.", ">"]
+        lines += [
+            "> **Attention, calendrier provisoire** : il ne respecte pas toutes les contraintes.",
+            ">",
+        ]
         lines += [f"> - {w}" for w in warnings]
         lines.append("")
 
-    rows = [(_long_date(f.date), f.team1, f.team2, f.organizer) for f in fixtures]
-    lines += _table(HEADER, rows)
-
-    lines += [
-        "",
-        "## Résumé par équipe",
-        "",
-        "Un engagement, c'est jouer ou organiser une soirée.",
-        "",
-    ]
     rows = [
-        (
-            t.team,
-            ", ".join(format_date(d) for d in t.matches),
-            ", ".join(format_date(d) for d in t.organized),
-            _days(t.engagement_gap),
-            _days(t.match_gap),
-        )
-        for t in summary.teams
+        (_long_date(f.date), season.venue(f.date), f.team1, f.team2, f.helper or "")
+        for f in fixtures
     ]
-    lines += _table(
-        ("Équipe", "Matchs", "Organisation", "Écart min. engagements", "Écart min. matchs"), rows
-    )
+    lines += _table(HEADER, rows)
+    owners: dict[Fixture, list[str]] = {}
+    for team, f in bonus_matches(season, fixtures).items():
+        owners.setdefault(f, []).append(team)
+    if owners:
+        lines.append("")
+        for f in sorted(owners, key=lambda f: (f.date, f.team1, f.team2)):
+            lines.append(
+                f"- {_long_date(f.date)}, {f.team1} – {f.team2} : match bonus de "
+                + " et ".join(sorted(owners[f]))
+                + "."
+            )
+
+    helpers = season.has_helpers
+    lines += ["", "## Résumé par équipe", ""]
+    if helpers:
+        lines += ["Un engagement, c'est jouer ou aider une soirée.", ""]
+        header = ("Équipe", "Matchs", "Aides", "Écart min. engagements", "Écart min. matchs")
+        rows = [
+            (
+                t.team,
+                ", ".join(format_date(d) for d in t.matches),
+                ", ".join(format_date(d) for d in t.helped),
+                _days(t.engagement_gap),
+                _days(t.match_gap),
+            )
+            for t in summary.teams
+        ]
+    else:
+        header = ("Équipe", "Matchs", "Écart min. matchs")
+        rows = [
+            (t.team, ", ".join(format_date(d) for d in t.matches), _days(t.match_gap))
+            for t in summary.teams
+        ]
+    lines += _table(header, rows)
+
+    values = score(season, fixtures)
+    lines.append("")
+    if helpers:
+        lines.append(
+            "- Écart minimal entre deux engagements d'une même équipe : "
+            f"{_days(summary.engagement_gap)}"
+        )
     lines += [
-        "",
-        f"- Écart minimal entre deux engagements d'une même équipe : {_days(summary.engagement_gap)}",
         f"- Écart minimal entre deux matchs d'une même équipe : {_days(summary.match_gap)}",
         f"- Écart total à la répartition idéale des matchs : {summary.regularity:.0f} jours",
-        "",
+        f"- Jour de semaine le plus fréquent, cumulé sur les équipes : {values['jours']:.0f}",
     ]
+    if season.bonus:
+        lines.append(f"- Participations bonus : {values['matchs_bonus']:.0f}")
+    if season.long_trips:
+        lines.append(f"- Engagements dans un lieu à éviter : {values['deplacements']:.0f}")
+    if season.previous_pairs:
+        lines.append(
+            f"- Affiches déjà jouées la saison précédente : {values['nouvelles_affiches']:.0f}"
+        )
+    lines.append("")
     return "\n".join(lines)
 
 
-def csv_text(fixtures: list[Fixture]) -> str:
-    """Semicolon-separated, as expected by spreadsheets configured in French."""
+def csv_text(season: Season, fixtures: list[Fixture], provisional: bool = False) -> str:
+    """Semicolon-separated, as expected by spreadsheets configured in French. A provisional
+    schedule starts with a warning line, so that it is not lost in a spreadsheet."""
     buffer = io.StringIO()
     writer = csv.writer(buffer, delimiter=";", lineterminator="\n")
+    if provisional:
+        writer.writerow((PROVISIONAL_CSV_LINE,))
     writer.writerow(HEADER)
     for f in fixtures:
-        writer.writerow((format_date(f.date), f.team1, f.team2, f.organizer))
+        writer.writerow(
+            (format_date(f.date), season.venue(f.date), f.team1, f.team2, f.helper or "")
+        )
     return buffer.getvalue()
 
 
@@ -94,24 +144,56 @@ def write(
     summary: Summary,
     warnings: list[str] | None = None,
 ) -> tuple[Path, Path]:
-    directory.mkdir(parents=True, exist_ok=True)
     md_path, csv_path = directory / f"{stem}.md", directory / f"{stem}.csv"
-    _check_overwrite(md_path, MARKDOWN_TITLE)
-    _check_overwrite(csv_path, ";".join(HEADER))
-    md_path.write_text(markdown(season, fixtures, summary, warnings), encoding="utf-8")
-    # UTF-8 with BOM so that Excel shows accents correctly.
-    csv_path.write_text(csv_text(fixtures), encoding="utf-8-sig")
+    contents = [
+        (md_path, markdown(season, fixtures, summary, warnings), "utf-8"),
+        # UTF-8 with BOM so that Excel shows accents correctly.
+        (csv_path, csv_text(season, fixtures, provisional=bool(warnings)), "utf-8-sig"),
+    ]
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        _check_overwrite(md_path, (MARKDOWN_TITLE,))
+        _check_overwrite(csv_path, _OWN_CSV_HEADERS)
+        # Both files are written aside first: an error leaves the previous pair intact.
+        temporary = []
+        for path, text, encoding in contents:
+            aside = path.with_name(path.name + ".tmp")
+            aside.write_text(text, encoding=encoding)
+            temporary.append((aside, path))
+        for aside, path in temporary:
+            aside.replace(path)
+    except OSError as exc:
+        where = exc.filename or directory
+        raise OutputError(
+            f"Impossible d'écrire le calendrier ({where}) : {exc.strerror}. Fermez le fichier "
+            "s'il est ouvert dans un tableur, ou choisissez un autre dossier avec --sortie."
+        ) from None
     return md_path, csv_path
 
 
-def _check_overwrite(path: Path, expected_start: str) -> None:
+def is_own(path: Path) -> bool:
+    """True if ``path`` is a schedule this tool wrote (Markdown or CSV)."""
+    try:
+        _check_overwrite(path, (MARKDOWN_TITLE,) if path.suffix == ".md" else _OWN_CSV_HEADERS)
+    except (OverwriteError, OSError):
+        return False
+    return path.exists()
+
+
+def _check_overwrite(path: Path, own_starts: tuple[str, ...]) -> None:
     """Only replace files that this tool wrote (they start with a known header)."""
     if not path.exists():
         return
-    with path.open(encoding="utf-8-sig") as file:
-        start = file.read(len(expected_start))
-    if start != expected_start:
+    # Re-saved by a spreadsheet, the file may no longer be UTF-8: accented letters are
+    # then unreadable, so only the other characters are compared.
+    with path.open(encoding="utf-8-sig", errors="replace") as file:
+        start = _plain(file.read(max(map(len, own_starts))))
+    if not any(start.startswith(_plain(own)) for own in own_starts):
         raise OverwriteError(
             f"{path} existe déjà et n'est pas un calendrier généré par cet outil : "
             "il n'a pas été modifié. Choisissez un autre dossier avec --sortie."
         )
+
+
+def _plain(text: str) -> str:
+    return "".join(c if c.isascii() else "?" for c in text)

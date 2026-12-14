@@ -12,3 +12,11 @@ __pycache__/
 .ruff_cache/
 dist/
 build/
+
+# Maquette web : dépendances et construction
+web/app/node_modules/
+web/app/dist/
+# Essais jetables de mesure (ADR 003) : la saison d'exemple y garde la structure réelle.
+web/essai/
+# Réglages locaux de Claude Code
+.claude/

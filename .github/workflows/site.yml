@@ -1,0 +1,78 @@
+# Construit la page web du planificateur et la publie sur GitHub Pages, à la racine
+# du site. L'ancienne adresse /maquette/ redirige vers elle, saison comprise.
+# Publiée à chaque push sur main et sur prototype-highs (branche de la pull request
+# en cours, autorisée dans l'environnement github-pages), ou à la demande. Sur une
+# pull request, elle est seulement construite (vérification). Elle n'est
+# construite et publiée que si les tests passent (tests.yml).
+name: Site web
+
+on:
+  push:
+    branches: [main, prototype-highs]
+  pull_request:
+    paths: ["web/app/**", "src/planificateur/**", "tests/**", ".github/workflows/site.yml", ".github/workflows/tests.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Une seule publication à la fois : la plus récente l'emporte.
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+
+  construire:
+    needs: tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web/app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/app/package-lock.json
+      - run: npm ci
+      # Le worker embarque le code Python de src/planificateur (ADR 003).
+      - run: npm run build
+      - name: Préparer le site
+        run: |
+          mkdir -p ../../_site/maquette
+          cp -r dist/. ../../_site/
+          cat > ../../_site/maquette/index.html <<'HTML'
+          <!DOCTYPE html>
+          <html lang="fr">
+            <head>
+              <meta charset="utf-8" />
+              <title>Planificateur de championnat — AVLI</title>
+              <!-- Vers index.html, pas « ../ » : un navigateur qui garde en cache l'ancienne
+                   racine (elle redirigeait vers maquette/) tournerait en boucle. -->
+              <script>location.replace("../index.html" + location.hash)</script>
+            </head>
+            <body><p><a href="../index.html">Ouvrir le planificateur</a></p></body>
+          </html>
+          HTML
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request'
+        with:
+          path: _site
+
+  publier:
+    if: github.event_name != 'pull_request'
+    needs: construire
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploiement.outputs.page_url }}
+    steps:
+      - id: deploiement
+        uses: actions/deploy-pages@v4
