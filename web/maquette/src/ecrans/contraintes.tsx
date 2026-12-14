@@ -3,13 +3,14 @@ import { Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import type { EtatCase, Saison } from "@/lib/saison"
+import { jourSemaine, type EtatCase, type Saison } from "@/lib/saison"
 import { ErreursOnglet, Section, type EcranProps } from "./commun"
 
 const SUIVANT: Record<string, EtatCase | undefined> = { "": "indisponible", indisponible: "joue", joue: undefined }
 const TEXTE: Record<string, string> = { "": "disponible", indisponible: "indisponible", joue: "doit jouer" }
 
-/** Grille équipes × dates. Une seule case reçoit le focus de tabulation ; les flèches déplacent. */
+/** Grille équipes × dates (motif ARIA « grid ») : une seule case reçoit le focus de tabulation ;
+ *  les flèches, Début et Fin déplacent, Ctrl+Début et Ctrl+Fin vont à la première et à la dernière case. */
 function Grille({ saison: s, modifier }: { saison: Saison; modifier: EcranProps["modifier"] }) {
   const [brut, setFocus] = useState<[number, number]>([0, 0])
   // Borné à chaque rendu : une équipe ou une date retirée ne laisse pas la grille sans case atteignable.
@@ -27,7 +28,9 @@ function Grille({ saison: s, modifier }: { saison: Saison; modifier: EcranProps[
   const clavier = (e: KeyboardEvent, i: number, j: number) => {
     const deplacement: Record<string, [number, number]> = {
       ArrowUp: [i - 1, j], ArrowDown: [i + 1, j], ArrowLeft: [i, j - 1], ArrowRight: [i, j + 1],
-      Home: [i, 0], End: [i, s.dates.length - 1],
+      Home: e.ctrlKey ? [0, 0] : [i, 0],
+      End: e.ctrlKey ? [s.equipes.length - 1, s.dates.length - 1] : [i, s.dates.length - 1],
+      PageUp: [0, j], PageDown: [s.equipes.length - 1, j],
     }
     const cible = deplacement[e.key]
     if (cible) {
@@ -47,28 +50,33 @@ function Grille({ saison: s, modifier }: { saison: Saison; modifier: EcranProps[
 
   return (
     <div className="overflow-x-auto rounded-lg border border-border md:max-h-[32rem] md:overflow-auto">
-      <table ref={table} className="border-collapse text-sm">
-        <caption className="sr-only">
-          Disponibilités : une ligne par équipe, une colonne par date. Les flèches déplacent, Entrée ou Espace change l'état.
-        </caption>
+      <p id="grille-mode-emploi" className="sr-only">
+        Une ligne par équipe, une colonne par date. Les flèches déplacent d'une case, Début et Fin vont au bout de la
+        ligne, Page précédente et Page suivante au bout de la colonne, Ctrl+Début et Ctrl+Fin à la première et à la
+        dernière case. Entrée ou Espace change l'état : disponible, indisponible, doit jouer.
+      </p>
+      <table ref={table} role="grid" aria-label="Disponibilités des équipes" aria-describedby="grille-mode-emploi"
+        aria-rowcount={s.equipes.length + 1} aria-colcount={s.dates.length + 1} className="border-collapse text-sm">
         <thead>
-          <tr>
-            <th scope="col" className="sticky top-0 left-0 z-20 bg-muted p-2 text-left">Équipe</th>
+          <tr role="row">
+            <th role="columnheader" scope="col" className="sticky top-0 left-0 z-20 bg-muted p-2 text-left">Équipe</th>
             {s.dates.map((d) => (
-              <th key={d.id} scope="col" className="sticky top-0 z-10 bg-muted p-1 font-medium">
-                <span className="block whitespace-nowrap [writing-mode:vertical-rl] rotate-180">{d.texte}</span>
+              <th key={d.id} role="columnheader" scope="col" className="sticky top-0 z-10 bg-muted p-1 font-medium">
+                <span className="block whitespace-nowrap [writing-mode:vertical-rl] rotate-180">
+                  <span className="sr-only">{jourSemaine(d.texte)} </span>{d.texte}
+                </span>
               </th>
             ))}
           </tr>
         </thead>
         <tbody>
           {s.equipes.map((e, i) => (
-            <tr key={e.id}>
-              <th scope="row" className="sticky left-0 z-10 max-w-28 truncate bg-background p-2 text-left font-medium sm:max-w-48" title={e.nom}>{e.nom}</th>
+            <tr key={e.id} role="row">
+              <th role="rowheader" scope="row" className="sticky left-0 z-10 max-w-28 truncate bg-background p-2 text-left font-medium sm:max-w-48" title={e.nom}>{e.nom}</th>
               {s.dates.map((d, j) => {
                 const etat = s.cases[`${e.id}|${d.id}`] ?? ""
                 return (
-                  <td key={d.id} className="border border-border p-0">
+                  <td key={d.id} role="gridcell" className="border border-border p-0">
                     <button
                       type="button"
                       data-case={`${i}-${j}`}
@@ -76,7 +84,7 @@ function Grille({ saison: s, modifier }: { saison: Saison; modifier: EcranProps[
                       onFocus={() => setFocus([i, j])}
                       onKeyDown={(ev) => clavier(ev, i, j)}
                       onClick={() => changer(e.id, d.id)}
-                      aria-label={`${e.nom}, ${d.texte} : ${TEXTE[etat]}`}
+                      aria-label={`${e.nom}, ${jourSemaine(d.texte)} ${d.texte} : ${TEXTE[etat]}`}
                       className={
                         "flex size-8 items-center justify-center text-xs font-bold " +
                         (etat === "indisponible"
@@ -127,6 +135,10 @@ function Paires({ titre, aide, champ, saison: s, modifier }: {
   const [a, setA] = useState("")
   const [b, setB] = useState("")
   const nom = (id: string) => s.equipes.find((e) => e.id === id)?.nom ?? "?"
+  const autre = champ === "interdites" ? "imposees" : "interdites"
+  const meme = (p: [string, string]) => (p[0] === a && p[1] === b) || (p[0] === b && p[1] === a)
+  const motif = !a || !b ? "" : s[champ].some(meme) ? "Cette rencontre est déjà dans la liste."
+    : s[autre].some(meme) ? `Cette rencontre est déjà ${autre === "interdites" ? "interdite" : "imposée"} : retirez-la d'abord de l'autre liste.` : ""
   return (
     <Section titre={titre} aide={aide}>
       {s[champ].length > 0 && (
@@ -145,11 +157,13 @@ function Paires({ titre, aide, champ, saison: s, modifier }: {
       <div className="flex flex-wrap items-end gap-3">
         <ChoixEquipe id={`${champ}-a`} libelle="Équipe" valeur={a} options={s.equipes} onChange={setA} />
         <ChoixEquipe id={`${champ}-b`} libelle="contre" valeur={b} options={s.equipes.filter((e) => e.id !== a)} onChange={setB} />
-        <Button variant="outline" size="lg" disabled={!a || !b || a === b}
+        <Button variant="outline" size="lg" disabled={!a || !b || a === b || !!motif}
+          aria-describedby={motif ? `${champ}-motif` : undefined}
           onClick={() => { modifier((z) => ({ ...z, [champ]: [...z[champ], [a, b]] })); setA(""); setB("") }}>
           Ajouter
         </Button>
       </div>
+      {motif && <p id={`${champ}-motif`} className="text-sm font-medium">{motif}</p>}
     </Section>
   )
 }

@@ -20,6 +20,8 @@ export function EcranDates({ saison: s, modifier, erreurs }: EcranProps) {
   const erreur = (id: string) => erreurs.filter((e) => e.champ === id).map((e) => e.texte).join(" ") || undefined
   const lieux = [...new Set([...s.lieux, ...LIEUX_CONNUS])]
   const lieuxUtilises = [...new Set(s.dates.map((d) => d.lieu))]
+  // Seuls les lieux ajoutés à la main peuvent être retirés ; les lieux connus restent proposés.
+  const ajoutes = s.lieux.filter((l) => !LIEUX_CONNUS.includes(l))
   const changer = (id: string, c: Partial<DateSaison>) =>
     modifier((x) => ({ ...x, dates: x.dates.map((d) => (d.id === id ? { ...d, ...c } : d)) }))
   const basculer = (champ: "equipesDuLieu" | "deplacementsLongs", lieu: string, equipe: string, oui: boolean) =>
@@ -137,7 +139,28 @@ export function EcranDates({ saison: s, modifier, erreurs }: EcranProps) {
         </Button>
       </Section>
 
-      <Section titre="Nouveau lieu" aide="Les lieux des trois dernières saisons sont déjà dans la liste ; « Cazard » par défaut.">
+      <Section titre="Lieux" aide="Les lieux des trois dernières saisons sont déjà dans la liste ; « Cazard » par défaut.">
+        {ajoutes.length > 0 && (
+          <ul className="space-y-1">
+            {ajoutes.map((l) => {
+              const utilise = lieuxUtilises.includes(l)
+              return (
+                <li key={l} className="flex flex-wrap items-center gap-2">
+                  <span>{l}</span>
+                  <Button variant="ghost" size="icon-lg" disabled={utilise} aria-label={`Retirer le lieu ${l}`}
+                    aria-describedby={utilise ? `lieu-utilise-${l}` : undefined}
+                    onClick={() => modifier((x) => {
+                      const sans = (r: Record<string, string[]>) => Object.fromEntries(Object.entries(r).filter(([k]) => k !== l))
+                      return { ...x, lieux: x.lieux.filter((y) => y !== l), equipesDuLieu: sans(x.equipesDuLieu), deplacementsLongs: sans(x.deplacementsLongs) }
+                    })}>
+                    <Trash2 aria-hidden />
+                  </Button>
+                  {utilise && <span id={`lieu-utilise-${l}`} className="text-sm text-muted-foreground">utilisé par une date : changez d'abord son lieu</span>}
+                </li>
+              )
+            })}
+          </ul>
+        )}
         <div className="flex flex-wrap items-end gap-3">
           <div className="space-y-1">
             <Label htmlFor="nouveau-lieu">Nom du lieu</Label>

@@ -90,6 +90,15 @@ export default function App() {
   }, [calcul])
 
   const erreurs = useMemo(() => (saison ? valider(saison) : []), [saison])
+  // Une erreur liée à un champ n'apparaît qu'une fois le champ quitté, ou dès que l'onglet Calcul a été ouvert.
+  const [touches, setTouches] = useState<Set<string>>(() => new Set())
+  const [toutMontrer, setToutMontrer] = useState(false)
+  const toucher = (id: string) => id && !touches.has(id) && setTouches((t) => new Set(t).add(id))
+  const visibles = useMemo(
+    () => toutMontrer ? erreurs : erreurs.filter((e) =>
+      !e.champ || [e.champ, `nom-${e.champ}`, `date-${e.champ}`].some((id) => touches.has(id))),
+    [erreurs, touches, toutMontrer],
+  )
   // Vider puis remplir : un message identique au précédent est quand même relu.
   const annoncer = useCallback((m: string) => {
     setAnnonce("")
@@ -100,6 +109,7 @@ export default function App() {
   const modifier = useCallback((changement: (s: Saison) => Saison) => setSaison((s) => (s ? changement(s) : s)), [])
   const allerA = useCallback((o: Onglet, champ?: string) => {
     setOnglet(o)
+    if (o === "calcul") setToutMontrer(true)
     // Après l'affichage de l'onglet : focus sur le champ fautif, sinon sur le titre de l'onglet.
     setTimeout(() => {
       const cible = champ
@@ -112,6 +122,8 @@ export default function App() {
   const choisir = (s: Saison) => {
     setSaison(s)
     setAccueil(false)
+    setTouches(new Set())
+    setToutMontrer(false)
     allerA("saison")
   }
   const nouvelle = () => {
@@ -138,6 +150,10 @@ export default function App() {
         Aller au contenu
       </button>
       <div aria-live="polite" className="sr-only">{annonce}</div>
+      <div role="note" className="bg-avli-jaune px-4 py-2 text-center text-sm text-avli-noir">
+        <strong>Maquette</strong> : le calcul est simulé et les calendriers produits sont fictifs. Ne l'utilisez pas
+        pour préparer une vraie saison.
+      </div>
       <header className="border-b-4 border-avli-cyan bg-avli-noir text-white">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4">
           <div>
@@ -170,7 +186,7 @@ export default function App() {
           <Tabs value={onglet} onValueChange={(v) => allerA(v as Onglet)}>
             <TabsList className="h-auto! w-full flex-wrap justify-start gap-1 bg-muted p-1">
               {ONGLETS.map((o, i) => {
-                const n = erreurs.filter((e) => e.onglet === o.id).length
+                const n = visibles.filter((e) => e.onglet === o.id).length
                 return (
                   <TabsTrigger key={o.id} value={o.id} className="h-10 flex-none px-3 data-active:bg-avli-cyan data-active:text-avli-noir">
                     {i + 1}. {o.titre}
@@ -184,9 +200,10 @@ export default function App() {
               })}
             </TabsList>
             {ONGLETS.map((o, i) => {
-              const props = { saison, modifier, erreurs: erreurs.filter((e) => e.onglet === o.id) }
+              const props = { saison, modifier, erreurs: visibles.filter((e) => e.onglet === o.id) }
               return (
-                <TabsContent key={o.id} value={o.id} keepMounted={o.id === "calcul"} className="space-y-6 pt-4">
+                <TabsContent key={o.id} value={o.id} keepMounted className="space-y-6 pt-4"
+                  onBlur={(e) => toucher((e.target as HTMLElement).id)}>
                   <h2 ref={(el) => { titres.current[o.id] = el }} tabIndex={-1} className="text-xl outline-none">{o.titre}</h2>
                   {o.id === "calcul" ? (
                     <EcranCalcul saison={saison} erreurs={erreurs} allerA={allerA} modifier={modifier}

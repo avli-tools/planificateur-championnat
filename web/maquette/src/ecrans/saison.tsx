@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
@@ -8,6 +9,7 @@ import { ChampNombre, ErreursOnglet, MessageErreur, Section, type EcranProps } f
 
 export function EcranSaison({ saison: s, modifier, erreurs }: EcranProps) {
   const erreur = (champ: string) => erreurs.find((e) => e.champ === champ)?.texte
+  const [erreurCsv, setErreurCsv] = useState("")
   return (
     <div className="space-y-6">
       <ErreursOnglet erreurs={erreurs} />
@@ -115,7 +117,8 @@ export function EcranSaison({ saison: s, modifier, erreurs }: EcranProps) {
         {s.saisonPrecedente ? (
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-sm">
-              {s.saisonPrecedente.fichier} : {s.saisonPrecedente.paires.length} affiches gardées avec la saison.
+              {s.saisonPrecedente.fichier} :{" "}
+              {s.saisonPrecedente.paires.length > 1 ? `${s.saisonPrecedente.paires.length} affiches gardées` : "1 affiche gardée"} avec la saison.
             </span>
             <Button variant="outline" size="lg" onClick={() => modifier((x) => ({ ...x, saisonPrecedente: null }))}>
               Retirer
@@ -129,13 +132,22 @@ export function EcranSaison({ saison: s, modifier, erreurs }: EcranProps) {
               type="file"
               accept=".csv,text/csv"
               className="h-9 max-w-md"
+              aria-invalid={erreurCsv ? true : undefined}
+              aria-describedby={erreurCsv ? "precedente-erreur" : undefined}
               onChange={async (e) => {
                 const f = e.target.files?.[0]
                 if (!f) return
                 const paires = lireAffiches(await f.text())
+                if (!paires.length) {
+                  setErreurCsv(`« ${f.name} » ne contient aucune affiche lisible. Il faut le fichier CSV exporté par l'outil, avec les colonnes « Équipe 1 » et « Équipe 2 ».`)
+                  e.target.value = ""
+                  return
+                }
+                setErreurCsv("")
                 modifier((x) => ({ ...x, saisonPrecedente: { fichier: f.name, paires } }))
               }}
             />
+            {erreurCsv && <MessageErreur id="precedente-erreur">{erreurCsv}</MessageErreur>}
           </div>
         )}
       </Section>

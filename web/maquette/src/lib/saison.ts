@@ -224,6 +224,10 @@ export function valider(s: Saison): Erreur[] {
     if (s.avecAide && !s.aidesAuPlusJuste && !s.dates.some((d) => d.reserve) && s.aidesParEquipe * n !== nbObligatoires)
       erreurs.push({ onglet: "saison", texte: `${n} équipes × ${s.aidesParEquipe} aides = ${s.aidesParEquipe * n}, mais il y a ${nbObligatoires} dates à aider. Choisissez « au plus juste ».`, champ: "aides" })
   }
+  const cle = ([x, y]: [string, string]) => [x, y].sort().join("|")
+  const interdites = new Set(s.interdites.map(cle))
+  if (s.imposees.some((p) => interdites.has(cle(p))))
+    erreurs.push({ onglet: "contraintes", texte: "Une même rencontre est à la fois interdite et imposée : retirez-la d'une des deux listes." })
   const equipes = new Set(s.equipes.map((e) => e.id))
   const idsDates = new Set(s.dates.map((d) => d.id))
   for (const f of s.fixes)
@@ -295,6 +299,10 @@ export function saisonVide(): Saison {
 /** Les paires « Équipe 1 ; Équipe 2 » d'un CSV exporté par l'outil. */
 export function lireAffiches(texte: string): [string, string][] {
   const lignes = texte.replace(/^\ufeff/, "").split(/\r?\n/).filter((l) => l.trim() && !/^sep=/i.test(l))
+  // L'en-tête peut suivre la ligne « CALENDRIER PROVISOIRE » d'un calendrier exporté par l'outil.
+  const debut = lignes.findIndex((l) => l.includes("Équipe 1") && l.includes("Équipe 2"))
+  if (debut < 0) return []
+  lignes.splice(0, debut)
   const entete = (lignes.shift() ?? "").split(";").map((c) => c.trim())
   const [a, b] = [entete.indexOf("Équipe 1"), entete.indexOf("Équipe 2")]
   if (a < 0 || b < 0) return []
