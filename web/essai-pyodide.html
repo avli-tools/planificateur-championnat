@@ -24,8 +24,9 @@
 <script src="https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.js"></script>
 <script>
 const MODULES = [
-  "__init__", "calendrier", "config", "noms", "validateur", "solveur",
-  "modele_highs", "resolution", "diagnostic", "export",
+  "__init__", "calendrier", "config", "noms", "validateur", "lineaire", "solveur",
+  "modele", "objectifs", "resolution", "diagnostic", "export",
+  "adaptateurs/__init__", "adaptateurs/highs",
 ];
 const journal = document.getElementById("journal");
 const log = (text) => { journal.textContent += "\n" + text; };
@@ -41,7 +42,7 @@ async function main() {
   const highs = pyodide.runPython("import highspy; highspy.Highs().version()");
   log(`highspy ${highs} chargé en ${secondes(t0)}.`);
 
-  pyodide.FS.mkdirTree("/app/planificateur");
+  pyodide.FS.mkdirTree("/app/planificateur/adaptateurs");
   for (const name of MODULES) {
     const source = await (await fetch(`../src/planificateur/${name}.py`)).text();
     pyodide.FS.writeFile(`/app/planificateur/${name}.py`, source);
@@ -67,11 +68,18 @@ document.getElementById("lancer").addEventListener("click", async () => {
   await new Promise((r) => setTimeout(r, 50));
   const t0 = performance.now();
   const sortie = window.pyodide.runPython(`
+import time
+start = time.perf_counter()
 season = config.load("/app/saison-exemple.yaml")
-result = solve(season, Options(time_limit=${limite}, workers=1, solver="highs"))
+marks = []
+def progress(i, n, label, left):
+    marks.append((time.perf_counter() - start, i, label))
+result = solve(season, Options(time_limit=${limite}, workers=1, solver="highs"), progress)
 lines = [f"statut : {result.status}"]
+lines += [f"  {t:7.1f} s  étape {i} : {label}" for t, i, label in marks]
 for s in result.stages:
-    lines.append(f"  {s.label} : {s.value:g} ({'prouvé' if s.proven else 'non prouvé'})")
+    proof = "prouvé" if s.proven else "non prouvé"
+    lines.append(f"  {s.name} : {s.value:g} (solveur {s.solver_value:g}, {proof})")
 lines.append(f"vérification indépendante : {validateur.check(season, result.fixtures) or 'OK'}")
 "\\n".join(lines)
 `);

@@ -1,0 +1,148 @@
+@startuml classes-v2
+title Planificateur v2 : un modèle, deux adaptateurs, des objectifs en stratégies
+skinparam classAttributeIconSize 0
+hide empty members
+
+package "configuration" {
+  class Season <<frozen, hachable>> {
+    teams, dates
+    matches_per_team: int
+    helps_per_team: int | None   (0 : pas d'aide)
+    bonus: frozenset[str]
+    objectives: tuple[str, ...]
+    match_gap_cap: int
+    long_trips, previous_pairs: frozenset
+    home_exempt: frozenset[(lieu, date)]   (règle relâchée)
+    warnings: tuple[str, ...]
+    --
+    matches_on(date) : int   (capacité)
+    venue(date) : str
+    home_teams : Mapping[lieu, frozenset]
+    has_helpers : bool
+    has_surplus : bool
+  }
+}
+
+package "objectifs (Python pur)" {
+  class Criterion <<frozen dataclass>> {
+    name: str
+    label: str
+    maximize: bool
+    has_data: (season) -> bool
+    build: (model) -> Lin
+    scaled: bool
+    --
+    divisor(season) : int   (m + 1 si scaled, sinon 1)
+    4 écarts = model.gaps('matchs' | 'engagements')
+    jours, deplacements, nouvelles_affiches,
+    matchs_bonus, regularite
+  }
+  class "objectifs" as objectifs_module <<module>> {
+    CRITERIA: dict[str, Criterion]   (registre)
+    active(season)   (ordre : config.DEFAULT_OBJECTIVES par défaut) : tuple[str, ...]
+  }
+  class "validateur" as validateur_module <<module>> {
+    check(season, fixtures) : list[str]
+    score(season, fixtures) : dict[str, float]
+    summarize(season, fixtures) : Summary
+  }
+}
+
+package "modèle (Python pur, écrit une seule fois)" {
+  class SeasonModel {
+    season: Season
+    backend: Backend
+    x[paire, date], aide[équipe, date]
+    jouer[équipe, date] (variable, = Σ x)
+    bonus[équipe] (variable ou 0)
+    joue[date] (1, Σ x, ou variable)
+    kept[clé] : variables des règles locales
+    soft: list[SoftConstraint]
+    --
+    memo(clé, fabrique) : cache des variables partagées
+    match_bounds(t), engagement_bounds(t) : (c_min, c_max)
+    gaps(kind) : (global, par équipe)   (seuils < plafond ∪ {plafond})
+    ranks() : Lin   (rang m pour les équipes bonus, cumuls linéaires)
+    add(expr, bas, haut)   (filtre les constantes)
+    optimize(expr | None, maximize, options) : Outcome
+    fixtures() : list[Fixture]   (ignore les dates vides)
+    dropped() : list[SoftConstraint]
+  }
+}
+
+package "adaptateurs" {
+  interface Backend <<Protocol, Adapter>> {
+    new_var(bas, haut, entier) : colonne
+    add(expr: Lin, bas, haut)
+    hint(valeurs)   (remplace les précédents)
+    solve(expr: Lin | None, maximize, options) : Outcome
+    value(colonne) : float
+  }
+  class CpSatBackend {
+    OR-Tools, hors navigateur
+    workers, seed
+  }
+  class HighsBackend {
+    highspy, Pyodide
+    threads = 1, silent()
+    lignes construites en bloc (numpy)
+    setObjective puis setSolution
+  }
+}
+
+class "solveur" as solveur_module <<module, façade>> {
+  build(season, solver, relax_local) : SeasonModel
+  Outcome, SoftConstraint
+  local_constraints(season)
+}
+class "resolution" as resolution_module <<module>> {
+  solve(season, options, on_progress=None) : Result
+  is_feasible(season, options) : bool | None
+}
+class Stage <<frozen>> {
+  name: str
+  label: str
+  value: float          (mesurée sur le calendrier)
+  solver_value: float   (objectif du modèle, même unité)
+  proven: bool
+}
+class "diagnostic" as diagnostic_module <<module>> {
+  quick_checks(season)
+  minimal_relaxations(season, options) : Relaxations | None
+  without(season, dropped) : Season
+  diagnose(season, options) : Diagnosis
+  (Diagnosis.proven : taille minimale prouvée ;
+   structural_unknown : charge testée sans réponse)
+}
+
+objectifs_module o-- Criterion
+Criterion ..> SeasonModel : build(model)
+resolution_module ..> Criterion : build(model)
+Criterion ..> validateur_module : has_data, unités
+SeasonModel o-- Backend
+Backend <|.. CpSatBackend
+Backend <|.. HighsBackend
+resolution_module ..> solveur_module : build
+solveur_module ..> SeasonModel
+solveur_module ..> Backend : import paresseux
+resolution_module ..> objectifs_module : active
+resolution_module ..> validateur_module : score
+resolution_module ..> Stage
+diagnostic_module ..> solveur_module : build(relax_local=True)
+SeasonModel ..> Season
+
+note right of Backend
+  Adapter : seule partie propre à chaque solveur,
+  environ 100 lignes chacun. Importé paresseusement :
+  importer planificateur ne charge jamais OR-Tools.
+end note
+note bottom of objectifs_module
+  Registre d'instances, sans hiérarchie : ajouter
+  un objectif = une instance dans CRITERIA et une
+  valeur dans validateur.score (test : mêmes clés).
+end note
+note right of Stage
+  Étape prouvée : value == solver_value,
+  sinon le modèle est faux.
+end note
+@enduml

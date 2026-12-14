@@ -13,18 +13,17 @@ from pathlib import Path
 
 import highspy
 import pytest
-from conftest import make_data, make_season
+from conftest import DAILY, make_data, make_season
 
 from planificateur import config
-from planificateur.modele_highs import status_of
+from planificateur.adaptateurs.highs import status_of
+from planificateur.objectifs import CRITERIA, active
 from planificateur.resolution import SOLVERS, Options, is_feasible, solve
 from planificateur.validateur import check
 
 ROOT = Path(__file__).parent.parent
 EXAMPLE = ROOT / "exemples" / "saison-exemple.yaml"
 EVERY_THIRD_DAY = [f"{day:02d}/09/2025" for day in range(1, 30, 3)]  # 10 dates
-DAILY = ["01/09/2025", "02/09/2025", "03/09/2025", "04/09/2025", "05/09/2025"]
-N_STAGES = 5
 
 
 def test_solvers_are_cp_sat_and_highs():
@@ -36,10 +35,11 @@ def test_unknown_solver_is_rejected():
         Options(solver="gurobi")
 
 
-def assert_consistent(result):
+def assert_consistent(result, season):
     """``optimal`` exactly when every stage was solved and proven."""
     if result.found:
-        proven = len(result.stages) == N_STAGES and all(s.proven for s in result.stages)
+        n_stages = len(active(season))
+        proven = len(result.stages) == n_stages and all(s.proven for s in result.stages)
         assert (result.status == "optimal") == proven, result
 
 
@@ -80,6 +80,18 @@ AGREEMENT_CASES = {
         "dates": EVERY_THIRD_DAY,
     },
     "impossible": {"indisponibilites": {"01/09/2025": ["C", "D", "E"]}},
+    "lieux": {
+        "lieux": {"dates": {"08/09/2025": "Salle B", "22/09/2025": "Salle B"}},
+        "deplacements_longs": {"Salle B": ["C", "D"]},
+        "equipes_du_lieu": {"Salle B": ["A", "E"]},
+    },
+    "jours_et_plafond": {
+        "params": {"plafond_ecart_matchs": 10},
+        "dates": ["01/09/2025", "04/09/2025", "13/09/2025", "18/09/2025", "26/09/2025"],
+    },
+    "ordre_v1": {
+        "objectifs": ["ecart_engagements", "ecart_matchs", "regularite"],
+    },
 }
 
 
@@ -94,11 +106,13 @@ def test_solvers_agree(case):
     cp_sat, highs = results["cp-sat"], results["highs"]
     assert highs.status == cp_sat.status
     assert cp_sat.status in ("optimal", "impossible")
-    assert_consistent(highs)
-    values = [s.value for s in highs.stages]
-    reference = [s.value for s in cp_sat.stages]
-    assert values[:4] == reference[:4]  # integers: no tolerance
-    assert values[4:] == pytest.approx(reference[4:])
+    assert_consistent(highs, season)
+    assert [s.name for s in highs.stages] == [s.name for s in cp_sat.stages]
+    for mine, theirs in zip(highs.stages, cp_sat.stages, strict=True):
+        if mine.name == "regularite":
+            assert mine.value == pytest.approx(theirs.value)
+        else:
+            assert mine.value == theirs.value, mine.name  # integers: no tolerance
     if highs.found:
         assert check(season, highs.fixtures) == []
 
@@ -205,11 +219,18 @@ def test_highs_path_never_imports_ortools():
 
 # The example season ----------------------------------------------------------------------
 
-# CP-SAT on the example with one core, as a browser tab would have: bench/reference.py,
-# OR-Tools 9.15, 1 worker, 60 s per stage (299 s in all), 2026-12-14. Stages 2 to 5 are not
-# proven optimal. Decided on 2026-12-14: HiGHS is compared with CP-SAT on one core.
-# For the record, 8 workers gave (5, 12, 153, 259, 668.4) in 191 s.
-REFERENCE = (5, 12, 128, 252, 771.6)
+# CP-SAT on the example with one core, as a browser tab would have (decided 2026-12-14):
+# bench/reference.py, 1 worker, 60 s per objective, the default objectives of version 2,
+# keyed by objective name. Measured on 2026-12-14 (361 s; stages 3, 4 and 6 unproven).
+REFERENCE: dict[str, float] | None = {
+    "ecart_matchs": 12,
+    "ecart_matchs_equipes": 206,
+    "jours": 36,
+    "regularite": 608.4,
+    "ecart_engagements": 5,
+    "ecart_engagements_equipes": 136,
+}
+TOTAL_BUDGET = 90  # seconds shared by the objectives, leaving room under 2 minutes
 
 
 @pytest.fixture
@@ -227,9 +248,9 @@ def test_highs_respects_the_time_limit(one_core):
     start = time.perf_counter()
     result = solve(season, Options(time_limit=1, workers=1, solver="highs"))
     elapsed = time.perf_counter() - start
-    assert elapsed < N_STAGES * 1 + 15  # five stages, plus building the model
+    assert elapsed < len(active(season)) * 1 + 15  # one second per stage, plus building
     assert result.status != "impossible"
-    assert_consistent(result)
+    assert_consistent(result, season)
     if result.found:
         assert check(season, result.fixtures) == []
 
@@ -238,21 +259,79 @@ def test_highs_respects_the_time_limit(one_core):
 def test_highs_meets_the_acceptance_criteria(one_core):
     """At least as good as CP-SAT on one core (regularity within 10 % on a tie), under 2 min."""
     if REFERENCE is None:
-        pytest.fail("Valeurs de référence pas encore mesurées")
+        pytest.fail("Valeurs de référence de la version 2 pas encore mesurées")
     season = config.load(EXAMPLE)
     start = time.perf_counter()
-    # 20 s per stage: at most 100 s of solving, the rest for building the model.
-    result = solve(season, Options(time_limit=20, workers=1, solver="highs"))
+    per_stage = TOTAL_BUDGET // len(active(season))
+    result = solve(season, Options(time_limit=per_stage, workers=1, solver="highs"))
     elapsed = time.perf_counter() - start
 
     assert result.found
-    assert_consistent(result)
+    assert_consistent(result, season)
     assert check(season, result.fixtures) == []
-    values = tuple(s.value for s in result.stages)
-    assert len(values) == N_STAGES
-    # Lexicographic: the four gap stages at least as good as the reference...
-    assert values[:4] >= tuple(REFERENCE[:4])
-    # ...and, when they tie, regularity within 10 %.
-    if values[:4] == tuple(REFERENCE[:4]):
-        assert values[4] <= 1.10 * REFERENCE[4]
+    names = active(season)
+    assert [s.name for s in result.stages] == list(names)
+    signed = tuple(s.value if CRITERIA[s.name].maximize else -s.value for s in result.stages)
+    assert set(REFERENCE) == set(names)
+    reference = tuple(REFERENCE[n] if CRITERIA[n].maximize else -REFERENCE[n] for n in names)
+    # Lexicographic up to regularity, which may be 10 % worse when everything before it
+    # ties; the objectives after regularity are not compared.
+    assert "regularite" in names, "l'exemple doit garder l'objectif de régularité"
+    at = names.index("regularite")
+    assert signed[:at] >= reference[:at]
+    if signed[:at] == reference[:at]:
+        assert -signed[at] <= 1.10 * -reference[at]
     assert elapsed < 120
+
+
+# Lexicographic solving -----------------------------------------------------------------
+
+
+def spy_on_optimize(monkeypatch, answer=None):
+    """Record each solve's time limit; ``answer(call, real)`` may replace its outcome."""
+    from planificateur import solveur
+
+    real_build, limits = solveur.build, []
+
+    def build(season, name, relax_local=False):
+        model = real_build(season, name, relax_local)
+        real = model.optimize
+
+        def optimize(expr, maximize, options):
+            limits.append(options.time_limit)
+            outcome = real(expr, maximize, options)
+            return answer(len(limits), outcome) if answer else outcome
+
+        model.optimize = optimize
+        return model
+
+    monkeypatch.setattr(solveur, "build", build)
+    return limits
+
+
+@pytest.mark.parametrize("solver", SOLVERS)
+def test_time_left_by_a_proven_stage_goes_to_the_next(solver, monkeypatch):
+    limits = spy_on_optimize(monkeypatch)
+    progress = []
+    result = solve(
+        make_season(),
+        Options(time_limit=5, workers=4, solver=solver),
+        on_progress=lambda *step: progress.append(step),
+    )
+    assert result.status == "optimal"
+    assert limits[0] <= 5 < limits[1] < 10
+    n = len(active(make_season()))
+    assert [step[:2] for step in progress] == [(i, n) for i in range(1, n + 1)] + [(n, n)]
+    assert progress[-1][2] == "Terminé"
+
+
+@pytest.mark.parametrize("solver", SOLVERS)
+def test_a_stage_without_answer_keeps_the_previous_schedule(solver, monkeypatch):
+    from planificateur.solveur import Outcome
+
+    spy_on_optimize(monkeypatch, lambda call, real: real if call == 1 else Outcome("inconnu"))
+    season = make_season()
+    result = solve(season, Options(time_limit=5, workers=4, solver=solver))
+    assert result.status == "faisable"
+    assert len(result.stages) == 1
+    assert check(season, result.fixtures) == []

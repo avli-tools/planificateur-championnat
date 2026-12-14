@@ -18,4 +18,5 @@ print(
     f"total={time.perf_counter() - start:.1f}s"
 )
 for stage in result.stages:
-    print(f"  {stage.label}: {stage.value} {'prouvé' if stage.proven else 'non prouvé'}")
+    proof = "prouvé" if stage.proven else "non prouvé"
+    print(f"  {stage.name} ({stage.label}) : {stage.value} {proof}")

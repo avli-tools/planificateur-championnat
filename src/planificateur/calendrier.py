@@ -9,4 +9,4 @@ class Fixture:
     date: dt.date
     team1: str
     team2: str
-    organizer: str
+    helper: str | None  # the helping team (« équipe aide »); None when the league has none

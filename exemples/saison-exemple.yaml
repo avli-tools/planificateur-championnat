@@ -18,13 +18,13 @@ equipes:
 parametres:
   matchs_par_equipe: 4
   matchs_par_date: 1
-  organisations_par_equipe: 2
+  aides_par_equipe: 2
   # Plafonds obligatoires : au plus « maximum » sur toute période de « jours » jours consécutifs.
   # Les écarts entre matchs et entre engagements sont ensuite maximisés par le solveur.
   charge_matchs:
     maximum: 2
     jours: 31
-  charge_engagements:               # engagement = jouer ou organiser
+  charge_engagements:               # engagement = jouer ou aider
     maximum: 3
     jours: 7
 

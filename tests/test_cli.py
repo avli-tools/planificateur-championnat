@@ -36,7 +36,7 @@ def test_writes_schedule_next_to_the_config(small, capsys):
     assert (small.parent / "petite-calendrier.md").exists()
     assert (small.parent / "petite-calendrier.csv").exists()
     out = capsys.readouterr().out
-    assert "| Date | Équipe 1 | Équipe 2 | Équipe organisatrice |" in out
+    assert "| Date | Lieu | Équipe 1 | Équipe 2 | Équipe aide |" in out
     assert "(optimal)" in out
 
 
@@ -67,7 +67,43 @@ def test_impossible_season_writes_a_provisional_schedule(small, capsys):
     out = capsys.readouterr().out
     assert "Aucun calendrier ne respecte toutes les contraintes." in out
     provisional = small.parent / "petite-calendrier-provisoire.md"
-    assert "Calendrier provisoire" in provisional.read_text(encoding="utf-8")
+    assert "calendrier provisoire" in provisional.read_text(encoding="utf-8")
+    csv_lines = provisional.with_suffix(".csv").read_text(encoding="utf-8-sig").splitlines()
+    assert csv_lines[0].startswith("CALENDRIER PROVISOIRE")
+    assert "Étape 1/" in out  # progress is shown while solving
+
+
+def test_a_success_removes_the_provisional_schedule_and_a_failure_flags_the_old_one(small, capsys):
+    good = small.read_text(encoding="utf-8")
+    small.write_text(good + "indisponibilites:\n  01/09/2025: [C, D, E]\n", encoding="utf-8")
+    assert main([str(small), "-t", "5"]) == IMPOSSIBLE
+    assert (small.parent / "petite-calendrier-provisoire.csv").exists()
+    small.write_text(good, encoding="utf-8")
+    assert main([str(small), "-t", "5"]) == OK
+    assert not (small.parent / "petite-calendrier-provisoire.csv").exists()
+    capsys.readouterr()
+    small.write_text(good + "indisponibilites:\n  01/09/2025: [C, D, E]\n", encoding="utf-8")
+    assert main([str(small), "-t", "5"]) == IMPOSSIBLE
+    assert "exécution précédente" in capsys.readouterr().err
+
+
+def test_unreadable_files_give_clear_errors_and_codes(small, tmp_path, capsys):
+    latin = tmp_path / "latin.yaml"
+    latin.write_bytes(SMALL.replace("Petite", "Été").encode("latin-1"))
+    assert main([str(latin)]) == INVALID_CONFIG
+    assert "UTF-8" in capsys.readouterr().err
+    assert main([str(tmp_path)]) == INVALID_CONFIG  # a folder
+    output = tmp_path / "pas-un-dossier"
+    output.write_text("x", encoding="utf-8")
+    assert main([str(small), "-t", "5", "--sortie", str(output)]) == OUTPUT_ERROR
+
+
+def test_a_csv_resaved_by_a_spreadsheet_can_be_regenerated(small):
+    assert main([str(small), "-t", "5"]) == OK
+    path = small.parent / "petite-calendrier.csv"
+    text = path.read_text(encoding="utf-8-sig")
+    path.write_bytes(text.encode("cp1252"))  # Excel, "CSV (séparateur : point-virgule)"
+    assert main([str(small), "-t", "5"]) == OK
 
 
 @pytest.mark.lent
@@ -86,7 +122,7 @@ def test_example_season(tmp_path):
 def test_solver_option(small, capsys, monkeypatch):
     seen = []
     real_solve = cli.solve
-    monkeypatch.setattr(cli, "solve", lambda s, o: seen.append(o) or real_solve(s, o))
+    monkeypatch.setattr(cli, "solve", lambda s, o, *rest: seen.append(o) or real_solve(s, o))
     assert main([str(small), "-t", "5", "--solveur", "highs"]) == OK
     assert [o.solver for o in seen] == ["highs"]
     assert "(optimal)" in capsys.readouterr().out
@@ -95,7 +131,7 @@ def test_solver_option(small, capsys, monkeypatch):
 def test_default_solver_is_cp_sat(small, monkeypatch):
     seen = []
     real_solve = cli.solve
-    monkeypatch.setattr(cli, "solve", lambda s, o: seen.append(o) or real_solve(s, o))
+    monkeypatch.setattr(cli, "solve", lambda s, o, *rest: seen.append(o) or real_solve(s, o))
     assert main([str(small), "-t", "5"]) == OK
     assert [o.solver for o in seen] == ["cp-sat"]
 
@@ -106,3 +142,13 @@ def test_unknown_solver_option(small, capsys):
     assert exc.value.code == 2
     err = capsys.readouterr().err
     assert "gurobi" in err and "cp-sat" in err and "highs" in err
+
+
+def test_previous_season_warnings_are_printed(small, capsys):
+    (small.parent / "precedente.csv").write_text(
+        "Date;Équipe 1;Équipe 2;Équipe organisatrice\n01/09/2024;A;Partie;B\n", encoding="utf-8"
+    )
+    small.write_text(SMALL + "saison_precedente: precedente.csv\n", encoding="utf-8")
+    assert main([str(small), "-t", "5"]) == OK
+    out = capsys.readouterr().out
+    assert "Partie" in out

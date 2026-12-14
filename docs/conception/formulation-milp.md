@@ -117,3 +117,95 @@ prouvé en 20 s ».
 - `status_of(statut, solution ?)` : `kOptimal` donne `optimal`, `kInfeasible`
   et `kUnboundedOrInfeasible` donnent `impossible` ; sinon `faisable` s'il y a
   une solution, `inconnu` sinon.
+
+## Version 2 : ajouts (ADR 002)
+
+Le corps de ce document décrit la v1 (`o`, organisations, `matchs_par_date`).
+Cette section le corrige par ajouts ; une réécriture en une seule formulation
+v2 est prévue à l'étape de nettoyage, avec le README.
+
+Notations : `C_d` capacité de la date `d` (`matches_on`), `x[p,d]` le match de
+la paire `p` à la date `d`, `a[t,d]` l'aide de l'équipe `t`, `j[d]` la date est
+jouée, `b[t]` le match bonus de l'équipe `t` (seulement si `t` est dans
+`bonus`), `n` le nombre d'équipes, `m` les matchs par équipe.
+
+- **Capacité :** `Σ_p x[p,d] = C_d` sur une date obligatoire, `≤ C_d` sur une
+  date de réserve.
+- **Date jouée :** `jouer[t,d] + a[t,d] ≤ j[d]` pour chaque équipe (une seule
+  ligne, plus serrée que `x[p,d] ≤ j[d]`), et `j[d] ≤ Σ_p x[p,d]`. Sur une
+  date obligatoire, `j[d]` est la constante 1 et `Σ_p x[p,d] = C_d` ; seules
+  les dates de réserve ont `Σ_p x[p,d] ≤ C_d` et, avec `C_d = 1`, `j[d]` égal
+  à l'expression `Σ_p x[p,d]`.
+- **Matchs par équipe :** `Σ_{p∋t,d} x[p,d] = m + b[t]`.
+- **Aide :** si la ligue a des aides, `Σ_t a[t,d] = j[d]` et
+  `a[t,d] + Σ_{p∋t} x[p,d] ≤ 1`. Nombre d'aides par équipe : `= k` si
+  `aides_par_equipe` vaut `k` ; sinon, avec `U = Σ_d j[d]`,
+  `U − n + 1 ≤ n · Σ_d a[t,d] ≤ U + n − 1`, ce qui donne exactement
+  `⌊U/n⌋` ou `⌈U/n⌉` en entiers.
+- **Équipes du lieu :** pour une date `d` d'un lieu `L` et une paire `p` sans
+  équipe de `L`, `x[p,d] + k[L,d] ≤ 1`, où `k[L,d]` vaut 1 (règle gardée) ou
+  est une variable relâchable pour le diagnostic. La règle porte ainsi sur
+  chaque match, et se relâche pour la date entière.
+- **Plafond :** seuils `{v ∈ V : v < plafond} ∪ {plafond}`, ce dernier
+  seulement si un écart au moins égal au plafond est atteignable. La fenêtre
+  du seuil `plafond` est « étendue < plafond ». Tronquer `V` à `v ≤ plafond`
+  serait faux quand le plafond n'est pas lui-même un écart possible : avec les
+  dates `IRREGULAR` et 21, les seuils seraient {2, 4, 10, 12, 14, 16} et un
+  écart de 26 jours vaudrait 16 au lieu de 21.
+- **Matchs joués par équipe :** `jouer[t,d]` est une variable définie par
+  `jouer[t,d] = Σ_{p∋t} x[p,d]`, continue dans [0, 1] pour HiGHS, entière
+  pour CP-SAT. Les cliques, seuils, rangs, `deplacements` et `jours` s'écrivent
+  sur `jouer` : à 25 équipes, le modèle passe de 583 000 à 174 000 non-zéros
+  (mesure de la seconde revue).
+- **Bornes par équipe.** Le nombre d'événements varie (bonus, aides en ⌊U/n⌋
+  ou ⌈U/n⌉). Règles exactes, toute borne max devant rester sûre :
+  - matchs : `c_t^min = m`, `c_t^max = m + 1` si `t` est bonus, `m` sinon ;
+  - aides, `aides_par_equipe = k` : exactement `k` ; omis :
+    `[⌊U_min/n⌋, ⌈U_max/n⌉]`, avec `U_min` le plus petit nombre de dates dont
+    la capacité suffit à `⌈n·m/2⌉` matchs (dates prises par capacité
+    décroissante), et `U_max = min(nombre de dates, ⌊(n·m + |bonus|)/2⌋)` ;
+  - engagements : somme des deux.
+- **Cliques.** Pour une fenêtre `W` : cliques de matchs avec
+  `m_W = min(|W|, c_t^max, charge de matchs)`, et la charge d'engagements en
+  plus seulement si la ligue n'a pas d'aide ; cliques d'engagements avec la
+  seule charge d'engagements. Appliquer la charge de matchs aux cliques
+  d'engagements rend `ecart_engagements` infaisable après le gel (erreur
+  reproduite par la seconde revue).
+- **Seuils.** Bornés par `⌊L/(c_t^min − 1)⌋`. Le seuil `plafond` est
+  **atteignable** s'il ne dépasse pas le plus grand seuil retenu, c'est-à-dire
+  un écart possible entre deux dates qui respecte aussi cette borne.
+  Les écarts sont sautés dès que `m = 1`, bonus ou non : une équipe sans deux
+  matchs n'a pas d'écart, et le plafond pourrait ne pas être un seuil.
+- **Rangs.** Rang `k < m` : dates de rang `k` à `D − (m − k)` (utiliser `m`, et
+  non `m + 1`, sinon on interdit des calendriers valides des équipes bonus).
+  Rang bonus `k = m` : à partir de la date de rang `m`.
+- **Régularité et bonus :** le diviseur reste celui de `m` (la saison). Le
+  match bonus a le rang `k = m`, dont la position idéale est `L`, avec
+  `Σ_d r[t,d,m] = b[t]` ; il n'existe que pour les équipes bonus. `L` inclut
+  les dates en trop, même vides.
+- **Déplacements :** `Σ_{(t,L)} Σ_{d : lieu(d) = L} (Σ_{p∋t} x[p,d] + a[t,d])`.
+- **Jours :** `y[t]` entier, borné par
+  `[⌈c_t^min / jours de semaine⌉, c_t^max]`,
+  `y[t] ≥ Σ_{d : jour(d) = w} (jouer[t,d] + a[t,d])` pour
+  chaque jour de semaine `w`, objectif `Σ_t y[t]` à minimiser.
+- **Nouvelles affiches :** `Σ_{p ∈ précédentes} Σ_d x[p,d]` à minimiser.
+- **Matchs bonus :** `Σ_t b[t]` à maximiser.
+
+### Valeur du solveur et indices
+
+- Chaque objectif est entier dans l'unité du solveur : `mip_abs_gap = 0,99` en
+  dépend. `solver_value = Outcome.value / divisor`, comparée avec tolérance.
+- En maximisation, les seuils `z` sous-estiment : valeur du solveur ≤ valeur
+  mesurée ≤ optimum, donc égalité quand l'étape est prouvée. En minimisation
+  de `jours`, symétrique avec `y`. Les autres objectifs sont des fonctions de
+  `x`, `a`, `b`.
+- Le gel `expr ≥ valeur mesurée` reste faisable (on peut monter les `z`).
+  Après le gel, les indices ne portent que sur `x`, `a`, `b` : les `z` du
+  solveur violeraient la nouvelle borne.
+- Un objectif constant (par exemple `deplacements` sans date dans un lieu
+  listé) n'appelle pas le solveur : il est mesuré sur le calendrier final et
+  marqué prouvé. Si aucune étape n'appelle le solveur, `optimize(None)` produit
+  le calendrier.
+- Vérifications rapides : `min_d = max(0, ⌈n·m/2⌉ − capacité des autres
+  dates)`, et la règle des équipes du lieu compare les équipes de la liste
+  disponibles à `min_d`, pas à la capacité de la date.
