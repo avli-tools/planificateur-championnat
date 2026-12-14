@@ -31,7 +31,8 @@ Pyodide et HiGHS). Elles serviront à la maquette shadcn.
 - Couleurs et polices de la charte graphique AVLI : texte et boutons en noir
   profond #05040A et gris froid #363742 ; cyan #5BC5F1 et jaune #FFE200
   seulement en fond, avec texte noir ; vermillon #E4231B pour les erreurs.
-  Titres en Bluu Next Bold (licence à vérifier), texte en Roboto.
+  Titres en Roboto Condensed Bold (à la place de Bluu Next, décidé le 15
+  décembre 2026), texte en Roboto.
 
 ## Lieux des plannings staff 2023-2024 à 2026-2027
 
@@ -47,7 +48,9 @@ Pyodide et HiGHS). Elles serviront à la maquette shadcn.
 - Terreaux, Lausanne
 - Pavillon Naftule, Lausanne
 
-## Ouvert
+## Décidé le 15 décembre 2026
 
-- Les heures des matchs ne sont pas gérées par l'outil : à saisir à côté, ou à
-  ajouter dans la page ?
+- Les heures des matchs restent hors de l'outil pour la première version : la
+  personne responsable les attribue à côté.
+- La case par équipe s'appelle « Peut jouer un match bonus ».
+- Les titres restent en Roboto Condensed Bold : Bluu Next n'est pas intégrée.

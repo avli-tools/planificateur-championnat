@@ -37,7 +37,7 @@ export function EcranDates({ saison: s, modifier, erreurs }: EcranProps) {
       <ErreursOnglet erreurs={erreurs} />
       <Section
         titre={`Dates (${s.dates.length})`}
-        aide="Une date de réserve peut rester vide ; les autres sont toujours jouées, avec tous leurs matchs."
+        aide="Une date de réserve a le droit de rester vide : l'outil la remplit autant que possible avec des matchs bonus. Les autres dates sont toujours jouées, avec tous leurs matchs."
       >
         <div className="overflow-x-auto">
           <Table>

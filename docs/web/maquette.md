@@ -76,5 +76,5 @@ affiche s'il contient des erreurs, pour qu'on puisse revenir corriger.
 ## Charte
 
 Couleurs et polices de `docs/web/besoins.md`. Les titres utilisent Roboto
-Condensed Bold en attendant de vérifier la licence de Bluu Next. Les polices
-sont servies avec la page, sans appel à Google Fonts.
+Condensed Bold à la place de Bluu Next (décidé le 15 décembre 2026). Les
+polices sont servies avec la page, sans appel à Google Fonts.

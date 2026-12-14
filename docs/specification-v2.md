@@ -168,8 +168,9 @@ dates:
 - Une équipe joue au plus un match par date, et l'équipe aide ne joue pas ce
   jour-là. Il faut donc `2 × matchs + 1` équipes disponibles (ou `2 × matchs`
   sans aide).
-- Les heures ne sont pas gérées : l'export liste les matchs d'une même date
-  dans l'ordre, et la personne responsable attribue les heures.
+- Les heures ne sont pas gérées (décidé le 15 décembre 2026, pour la première
+  version) : l'export liste les matchs d'une même date dans l'ordre, et la
+  personne responsable attribue les heures.
 
 ### Dates en trop et matchs bonus (décidé)
 
@@ -211,9 +212,12 @@ bonus: [Béthusy, Préverenges]   # facultatif : au plus un match de plus chacun
 - Sans dates en trop ni équipe bonus, tout fonctionne comme avant : toutes les
   dates sont pleines.
 - Nouvel objectif `matchs_bonus` (maximum) : nombre de participations bonus.
-  Par défaut, il passe **en premier** : une salle réservée pour rien coûte, et
-  les contraintes obligatoires restent respectées. Sans équipe bonus ou sans
-  dates en trop, il n'a pas de données et il est sauté.
+  Il passe **en premier** dans l'ordre par défaut (décidé le 15 décembre
+  2026) : une salle réservée pour rien coûte, et les contraintes obligatoires
+  restent respectées. Une date de réserve n'est donc pas une date à éviter :
+  elle a le droit de rester vide, et l'outil la remplit autant que les matchs
+  bonus le permettent, avant tout gain d'espacement. Sans équipe
+  bonus ou sans dates en trop, il n'a pas de données et il est sauté.
 - Avec des dates en trop, `aides_par_equipe` donné : le nombre de dates jouées
   vaut exactement `équipes × aides_par_equipe`. Omis : chaque équipe aide
   `⌊U / équipes⌋` ou `⌈U / équipes⌉` fois, `U` étant le nombre de dates jouées.
@@ -221,7 +225,7 @@ bonus: [Béthusy, Préverenges]   # facultatif : au plus un match de plus chacun
 - `matchs_bonus` n'a de données que si une participation bonus est possible :
   des dates en trop, et au moins deux équipes bonus ou un total de base
   impair.
-- Régularité (à faire valider par Benoît) : les positions idéales restent
+- Régularité (décidé le 15 décembre 2026) : les positions idéales restent
   celles de `matchs_par_equipe` ; le match bonus a pour position idéale la fin
   de la saison. La durée de la saison inclut les dates en trop, même vides.
 - `aides_par_equipe` omis, sans dates en trop : déduit comme avant (dates /
