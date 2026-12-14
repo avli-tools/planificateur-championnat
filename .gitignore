@@ -12,3 +12,7 @@ __pycache__/
 .ruff_cache/
 dist/
 build/
+
+# Maquette web : dépendances et construction
+web/maquette/node_modules/
+web/maquette/dist/
