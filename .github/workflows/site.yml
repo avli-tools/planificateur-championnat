@@ -51,9 +51,11 @@ jobs:
             <head>
               <meta charset="utf-8" />
               <title>Planificateur de championnat — AVLI</title>
-              <script>location.replace("../" + location.hash)</script>
+              <!-- Vers index.html, pas « ../ » : un navigateur qui garde en cache l'ancienne
+                   racine (elle redirigeait vers maquette/) tournerait en boucle. -->
+              <script>location.replace("../index.html" + location.hash)</script>
             </head>
-            <body><p><a href="../">Ouvrir le planificateur</a></p></body>
+            <body><p><a href="../index.html">Ouvrir le planificateur</a></p></body>
           </html>
           HTML
       - uses: actions/upload-pages-artifact@v3
