@@ -60,7 +60,10 @@ class CpSatBackend:
         for column, value in values.items():
             self.model.add_hint(self.columns[column], round(value))
 
-    def solve(self, objective: Lin | None, maximize: bool, options) -> Outcome:
+    def solve(
+        self, objective: Lin | None, maximize: bool, options, on_tick=None, on_solution=None
+    ) -> Outcome:
+        # The callbacks only serve the web page, which runs HiGHS (ADR 003).
         self._solver = None
         model = self.model
         if objective is None:

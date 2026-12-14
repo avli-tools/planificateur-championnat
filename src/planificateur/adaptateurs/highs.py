@@ -104,7 +104,9 @@ class HighsBackend:
             np.array(list(values.values()), dtype=np.float64),
         )
 
-    def solve(self, objective: Lin | None, maximize: bool, options) -> Outcome:
+    def solve(
+        self, objective: Lin | None, maximize: bool, options, on_tick=None, on_solution=None
+    ) -> Outcome:
         self._flush()
         self._solution = None
         h = self.highs
@@ -131,7 +133,7 @@ class HighsBackend:
             indices, values = self._hint
             h.setSolution(len(indices), indices, values)
             self._hint = None  # for the next solve only (Backend.hint)
-        h.run()
+        self._run(on_tick, on_solution)
 
         has_solution = h.getInfo().primal_solution_status == _FEASIBLE_POINT
         status = status_of(h.getModelStatus(), has_solution)
@@ -140,6 +142,44 @@ class HighsBackend:
         self._solution = np.array(h.getSolution().col_value)
         value = None if objective is None else h.getInfo().objective_function_value
         return Outcome(status, value)
+
+    def _run(self, on_tick, on_solution) -> None:
+        """``run()``, with the callbacks subscribed for this run only (ADR 003, point 10)."""
+        h = self.highs
+        if on_tick is None and on_solution is None:
+            h.run()
+            return
+        error: list[BaseException] = []
+
+        def interrupt(event) -> None:
+            # Called several times a second during the MIP search: the place to stop.
+            if error:
+                event.data_in.user_interrupt = True
+                return
+            if on_tick is not None:
+                try:
+                    on_tick()
+                except BaseException as exc:  # raised again after run()
+                    error.append(exc)
+                    event.data_in.user_interrupt = True
+
+        def improving(event) -> None:
+            if error or on_solution is None:
+                return
+            try:
+                on_solution(list(event.data_out.mip_solution))
+            except BaseException as exc:  # raised again after run()
+                error.append(exc)
+
+        h.cbMipInterrupt.subscribe(interrupt)
+        h.cbMipImprovingSolution.subscribe(improving)
+        try:
+            h.run()
+        finally:
+            h.cbMipInterrupt.unsubscribe(interrupt)
+            h.cbMipImprovingSolution.unsubscribe(improving)
+        if error:
+            raise error[0]
 
     def value(self, column: int) -> float:
         if self._solution is None:

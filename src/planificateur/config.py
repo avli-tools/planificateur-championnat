@@ -36,6 +36,9 @@ DEFAULT_OBJECTIVES = (
     "ecart_engagements_equipes",
 )
 
+# First words of the line export.csv_text writes above a provisional schedule.
+PROVISIONAL_LINE_START = "CALENDRIER PROVISOIRE"
+
 _TOP_LEVEL_KEYS = (
     "saison",
     "equipes",
@@ -70,11 +73,16 @@ _VENUE_KEYS = ("par_defaut", "dates")
 
 
 class ConfigError(Exception):
-    """Invalid configuration; ``errors`` lists every problem found, in French."""
+    """Invalid configuration; ``errors`` lists every problem found, in French.
 
-    def __init__(self, errors: list[str]):
+    ``sections`` gives, for each error, the top-level key it concerns ("" for the
+    file itself): the web page shows each error in the right tab (ADR 003, point 14).
+    """
+
+    def __init__(self, errors: list[str], sections: list[str] | None = None):
         super().__init__("\n".join(errors))
         self.errors = errors
+        self.sections = sections if sections is not None else [""] * len(errors)
 
 
 @dataclass(frozen=True)
@@ -295,12 +303,20 @@ class _Parser:
         self.data = data
         self.base = base
         self.errors: list[str] = []
+        self.sections: list[str] = []  # the section of each error
+        self.section = ""  # the top-level key being read
         self.warnings: list[str] = []
         self.teams: list[str] = []
         self.dates: list[dt.date] = []
 
     def error(self, message: str) -> None:
         self.errors.append(message)
+        self.sections.append(self.section)
+
+    def _in(self, section: str) -> "_Parser":
+        """Set the section the next errors belong to: ``self._in("dates")._parse_…``."""
+        self.section = section
+        return self
 
     def parse(self) -> Season:
         if not isinstance(self.data, Mapping):
@@ -309,18 +325,23 @@ class _Parser:
             )
         self._check_keys(self.data, _TOP_LEVEL_KEYS, "le fichier")
         for required in ("equipes", "parametres", "dates"):
+            self.section = required
             if required not in self.data:
                 self.error(f"Section obligatoire manquante : « {required} ».")
             elif self.data[required] in (None, [], {}):
                 self.error(f"Section obligatoire vide : « {required} ».")
 
+        self.section = "equipes"  # before the call: an assignment evaluates its right side first
         self.teams = self._parse_teams(self.data.get("equipes"))
         raw_params = self.data.get("parametres")
-        default_capacity = self._default_capacity(raw_params)
-        mandatory = self._parse_dates(self.data.get("dates"), "dates", default_capacity)
-        reserve = self._parse_dates(
+        default_capacity = self._in("parametres")._default_capacity(raw_params)
+        mandatory = self._in("dates")._parse_dates(
+            self.data.get("dates"), "dates", default_capacity
+        )
+        reserve = self._in("dates_de_reserve")._parse_dates(
             self.data.get("dates_de_reserve"), "dates_de_reserve", default_capacity
         )
+        self.section = "dates"
         for date in set(mandatory) & set(reserve):
             self.error(
                 f"La date « {format_date(date)} » est à la fois dans « dates » et dans "
@@ -329,28 +350,36 @@ class _Parser:
             del reserve[date]
         capacities = {**mandatory, **reserve}
         self.dates = list(capacities)
-        bonus = self._parse_team_list(self.data.get("bonus"), "bonus")
-        params = self._parse_parameters(raw_params, mandatory, reserve, bonus)
-        unavailable = self._parse_by_date(self.data.get("indisponibilites"), "indisponibilites")
-        forced = self._parse_by_date(self.data.get("presences_imposees"), "presences_imposees")
-        forbidden = self._parse_pairs(
+        bonus = self._in("bonus")._parse_team_list(self.data.get("bonus"), "bonus")
+        params = self._in("parametres")._parse_parameters(raw_params, mandatory, reserve, bonus)
+        unavailable = self._in("indisponibilites")._parse_by_date(
+            self.data.get("indisponibilites"), "indisponibilites"
+        )
+        forced = self._in("presences_imposees")._parse_by_date(
+            self.data.get("presences_imposees"), "presences_imposees"
+        )
+        forbidden = self._in("rencontres_interdites")._parse_pairs(
             self.data.get("rencontres_interdites"), "rencontres_interdites"
         )
-        required = self._parse_pairs(self.data.get("rencontres_imposees"), "rencontres_imposees")
-        fixed = self._parse_fixed(self.data.get("matchs_fixes"), capacities, params)
-        objectives = self._parse_objectives(self.data.get("objectifs"))
-        default_venue, venue_dates = self._parse_venues(self.data.get("lieux"))
+        required = self._in("rencontres_imposees")._parse_pairs(
+            self.data.get("rencontres_imposees"), "rencontres_imposees"
+        )
+        fixed = self._in("matchs_fixes")._parse_fixed(
+            self.data.get("matchs_fixes"), capacities, params
+        )
+        objectives = self._in("objectifs")._parse_objectives(self.data.get("objectifs"))
+        default_venue, venue_dates = self._in("lieux")._parse_venues(self.data.get("lieux"))
         venues = sorted({default_venue, *venue_dates.values()})
-        long_trips = self._parse_by_venue(
+        long_trips = self._in("deplacements_longs")._parse_by_venue(
             self.data.get("deplacements_longs"), "deplacements_longs", venues
         )
-        home_teams = self._parse_by_venue(
+        home_teams = self._in("equipes_du_lieu")._parse_by_venue(
             self.data.get("equipes_du_lieu"), "equipes_du_lieu", venues
         )
-        previous = self._parse_previous(self.data.get("saison_precedente"))
+        previous = self._in("saison_precedente")._parse_previous(self.data.get("saison_precedente"))
 
         if self.errors:
-            raise ConfigError(self.errors)
+            raise ConfigError(self.errors, self.sections)
 
         name = self.data.get("saison")
         by_venue: dict[str, set[str]] = {}
@@ -872,39 +901,65 @@ class _Parser:
         except OSError:
             self.error(f"Saison précédente introuvable : {path}")
             return set()
-        if text.lstrip().lower().startswith("sep="):  # Excel's separator hint line
-            text = text.split("\n", 1)[1] if "\n" in text else ""
-        header = text.splitlines()[0] if text.strip() else ""
-        if ";" not in header and "," in header:
-            self.error(
-                f"Saison précédente ({value}) : mauvais séparateur, les colonnes doivent être "
-                "séparées par des points-virgules (« ; »)."
-            )
+        rows, problem = read_previous_csv(text, value)
+        if problem:
+            self.error(problem)
             return set()
-        header = text.splitlines()[0] if text.strip() else ""
-        rows = list(csv.DictReader(io.StringIO(text), delimiter=";", restkey="_en_trop"))
-        fields = [f.strip() for f in header.split(";")]
-        if "Équipe 1" not in fields or "Équipe 2" not in fields:
-            self.error(
-                f"Saison précédente ({value}) : colonnes « Équipe 1 » et « Équipe 2 » introuvables."
-            )
-            return set()
-        pairs: set[frozenset[str]] = set()
-        unknown: list[str] = []
-        for row in rows:
-            names = [(row.get("Équipe 1") or "").strip(), (row.get("Équipe 2") or "").strip()]
-            for name in names:
-                if name and name not in self.teams and name not in unknown:
-                    unknown.append(name)
-            if all(name in self.teams for name in names) and names[0] != names[1]:
-                pairs.add(frozenset(names))
-        for name in unknown:
-            message = f"Saison précédente : équipe inconnue « {name} », ses matchs sont ignorés."
-            suggestion = closest(name, self.teams)
-            if suggestion:
-                message += f" Vouliez-vous dire « {suggestion} » ?"
-            self.warnings.append(message)
+        pairs, warnings = previous_pairs(rows, self.teams)
+        self.warnings += warnings
         return pairs
+
+
+def read_previous_csv(text: str, label: str) -> tuple[list[tuple[str, str]], str | None]:
+    """The (Équipe 1, Équipe 2) rows of a previous season's CSV, or why it is unreadable.
+
+    Accepts the files this tool writes, provisional ones included, and Excel's
+    ``sep=`` line. ``label`` names the file in the message.
+    """
+    lines = [line for line in text.lstrip("\ufeff").splitlines() if line.strip()]
+    if lines and lines[0].lower().startswith("sep="):  # Excel's separator hint line
+        lines = lines[1:]
+    if lines and lines[0].startswith(PROVISIONAL_LINE_START):
+        lines = lines[1:]
+    header = lines[0] if lines else ""
+    if ";" not in header and "," in header:
+        return [], (
+            f"Saison précédente ({label}) : mauvais séparateur, les colonnes doivent être "
+            "séparées par des points-virgules (« ; »)."
+        )
+    fields = [f.strip() for f in header.split(";")]
+    if "Équipe 1" not in fields or "Équipe 2" not in fields:
+        return [], (
+            f"Saison précédente ({label}) : colonnes « Équipe 1 » et « Équipe 2 » introuvables."
+        )
+    reader = csv.DictReader(io.StringIO("\n".join(lines)), delimiter=";", restkey="_en_trop")
+    rows = []
+    for row in reader:
+        rows.append(((row.get("Équipe 1") or "").strip(), (row.get("Équipe 2") or "").strip()))
+    return rows, None
+
+
+def previous_pairs(
+    rows: list[tuple[str, str]] | list[list[str]], teams: list[str] | tuple[str, ...]
+) -> tuple[set[frozenset[str]], list[str]]:
+    """The pairs of known teams among ``rows``, and a warning per unknown team."""
+    pairs: set[frozenset[str]] = set()
+    unknown: list[str] = []
+    for row in rows:
+        names = [str(name).strip() for name in row]
+        for name in names:
+            if name and name not in teams and name not in unknown:
+                unknown.append(name)
+        if len(names) == 2 and all(n in teams for n in names) and names[0] != names[1]:
+            pairs.add(frozenset(names))
+    warnings = []
+    for name in unknown:
+        message = f"Saison précédente : équipe inconnue « {name} », ses matchs sont ignorés."
+        suggestion = closest(name, list(teams))
+        if suggestion:
+            message += f" Vouliez-vous dire « {suggestion} » ?"
+        warnings.append(message)
+    return pairs, warnings
 
 
 def _with_pairs(

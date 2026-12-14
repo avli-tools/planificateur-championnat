@@ -10,7 +10,9 @@ Notation: ``t`` indexes teams, ``d`` dates, ``p`` unordered pairs of teams, ``k`
 
 import itertools
 import math
+import time
 from collections.abc import Callable
+from dataclasses import replace
 
 from planificateur.adaptateurs import Backend
 from planificateur.calendrier import Fixture
@@ -312,11 +314,28 @@ class SeasonModel:
 
     # Solving -----------------------------------------------------------------------------
 
-    def optimize(self, expr: Lin | None, maximize: bool, options) -> Outcome:
-        """Solve; ``expr`` None means: any feasible schedule."""
+    def optimize(
+        self,
+        expr: Lin | None,
+        maximize: bool,
+        options,
+        on_solution: Callable[[list[float]], None] | None = None,
+    ) -> Outcome:
+        """Solve; ``expr`` None means: any feasible schedule.
+
+        ``options.deadline`` (an instant of ``time.monotonic``) bounds the time limit:
+        the only place where it is applied (ADR 003, point 10).
+        """
         if self._infeasible:
             return Outcome("impossible")
-        outcome = self.backend.solve(expr, maximize, options)
+        if options.deadline is not None:
+            left = options.deadline - time.monotonic()
+            if left <= 0:
+                return Outcome("inconnu")
+            options = replace(options, time_limit=min(options.time_limit, left))
+        outcome = self.backend.solve(
+            expr, maximize, options, on_tick=options.on_tick, on_solution=on_solution
+        )
         if outcome.found:
             # The next solve starts from this schedule; the solver completes the rest.
             decisions = [*self.x.values(), *self.a.values(), *self.bonus.values()]
@@ -330,16 +349,27 @@ class SeasonModel:
         )
 
     def fixtures(self) -> list[Fixture]:
+        """The schedule of the last solution found."""
+        return self._fixtures(self.backend.value)
+
+    def fixtures_from(self, values: list[float]) -> list[Fixture]:
+        """The schedule of a vector of column values (an improving solution, ADR 003)."""
+        return self._fixtures(values.__getitem__)
+
+    def _fixtures(self, value: Callable[[int], float]) -> list[Fixture]:
+        def on(expr: Lin) -> bool:
+            return sum(coef * value(c) for c, coef in expr.terms.items()) + expr.const > 0.5
+
         season = self.season
         result = []
         for d, date in enumerate(season.dates):
             helper = None
             if self.a:
                 helper = next(
-                    (season.teams[t] for t in range(self.n_teams) if self._on(self.a[t, d])), None
+                    (season.teams[t] for t in range(self.n_teams) if on(self.a[t, d])), None
                 )
             for p, (a, b) in enumerate(self.pairs):
-                if self._on(self.x[p, d]):
+                if on(self.x[p, d]):
                     result.append(Fixture(date, season.teams[a], season.teams[b], helper))
         return result
 

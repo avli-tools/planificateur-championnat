@@ -5,13 +5,13 @@ import io
 from pathlib import Path
 
 from planificateur.calendrier import Fixture
-from planificateur.config import Season, format_date
+from planificateur.config import PROVISIONAL_LINE_START, Season, format_date
 from planificateur.validateur import Summary, bonus_matches, score
 
 _WEEKDAYS = ("lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim.")
 HEADER = ("Date", "Lieu", "Équipe 1", "Équipe 2", "Équipe aide")
 # Headers this tool wrote in earlier versions: such files may be regenerated.
-PROVISIONAL_CSV_LINE = "CALENDRIER PROVISOIRE : il ne respecte pas toutes les contraintes"
+PROVISIONAL_CSV_LINE = f"{PROVISIONAL_LINE_START} : il ne respecte pas toutes les contraintes"
 _OWN_CSV_HEADERS = (
     ";".join(HEADER),
     PROVISIONAL_CSV_LINE,

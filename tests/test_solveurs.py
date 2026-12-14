@@ -297,9 +297,9 @@ def spy_on_optimize(monkeypatch, answer=None):
         model = real_build(season, name, relax_local)
         real = model.optimize
 
-        def optimize(expr, maximize, options):
+        def optimize(expr, maximize, options, on_solution=None):
             limits.append(options.time_limit)
-            outcome = real(expr, maximize, options)
+            outcome = real(expr, maximize, options, on_solution)
             return answer(len(limits), outcome) if answer else outcome
 
         model.optimize = optimize

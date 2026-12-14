@@ -24,6 +24,9 @@ const ONGLETS: { id: Onglet; titre: string }[] = [
   { id: "calcul", titre: "Calcul" },
 ]
 const TITRE = "Planificateur de championnat — AVLI"
+// États où un calendrier vient d'être calculé : le quitter sans le télécharger le perd.
+// Un calendrier « garde » est déjà enregistré dans le navigateur.
+const RESULTATS: TypeEtat[] = ["termine", "arrete"]
 
 function Accueil({ choisir }: { choisir: (s: Saison) => void }) {
   return (
@@ -52,7 +55,7 @@ export default function App() {
   const [saison, setSaison] = useState<Saison | null>(null)
   const [accueil, setAccueil] = useState(false)
   const [onglet, setOnglet] = useState<Onglet>("saison")
-  const [calcul, setCalcul] = useState<{ type: TypeEtat; telecharge: boolean }>({ type: "pret", telecharge: false })
+  const [calcul, setCalcul] = useState<{ type: TypeEtat; telecharge: boolean }>({ type: "chargement", telecharge: false })
   const [annonce, setAnnonce] = useState("")
   const titres = useRef<Record<string, HTMLHeadingElement | null>>({})
   const enCours = calcul.type === "en_cours"
@@ -81,8 +84,8 @@ export default function App() {
   useEffect(() => {
     document.title =
       calcul.type === "en_cours" ? `Calcul en cours — ${TITRE}`
-        : calcul.type === "termine" && !calcul.telecharge ? `Calendrier prêt — ${TITRE}` : TITRE
-    const risque = calcul.type === "en_cours" || (["termine", "impossible"].includes(calcul.type) && !calcul.telecharge)
+        : RESULTATS.includes(calcul.type) && !calcul.telecharge ? `Calendrier prêt — ${TITRE}` : TITRE
+    const risque = calcul.type === "en_cours" || (RESULTATS.includes(calcul.type) && !calcul.telecharge)
     if (!risque) return
     const retenir = (e: BeforeUnloadEvent) => e.preventDefault()
     addEventListener("beforeunload", retenir)
@@ -128,10 +131,10 @@ export default function App() {
   }
   const nouvelle = () => {
     if (enCours) return
-    const perdu = ["termine", "impossible"].includes(calcul.type) && !calcul.telecharge
+    const perdu = RESULTATS.includes(calcul.type) && !calcul.telecharge
       ? " Le calendrier calculé n'a pas été téléchargé : il sera perdu." : ""
     if (confirm(`Commencer une nouvelle saison ? La saison actuelle reste accessible par son lien, si vous l'avez copié.${perdu}`)) {
-      setCalcul({ type: "pret", telecharge: false })
+      setCalcul({ type: "chargement", telecharge: false })
       history.replaceState(null, "", location.pathname)
       setSaison(null)
       setAccueil(true)
@@ -151,8 +154,8 @@ export default function App() {
       </button>
       <div aria-live="polite" className="sr-only">{annonce}</div>
       <div role="note" className="bg-avli-jaune px-4 py-2 text-center text-sm text-avli-noir">
-        <strong>Maquette</strong> : le calcul est simulé et les calendriers produits sont fictifs. Ne l'utilisez pas
-        pour préparer une vraie saison.
+        <strong>Version d'essai</strong> : vérifiez chaque calendrier avant de le publier, et signalez tout problème
+        au responsable Ligue A.
       </div>
       <header className="border-b-4 border-avli-cyan bg-avli-noir text-white">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4">
@@ -176,7 +179,7 @@ export default function App() {
 
       <main id="contenu" tabIndex={-1} className="outline-none mx-auto max-w-6xl space-y-4 px-4 py-6">
         <p className="rounded-lg bg-muted p-3 text-sm">
-          Tout reste dans votre navigateur : rien n'est envoyé à un serveur. La saison est enregistrée dans l'adresse de
+          La saison reste dans votre navigateur : elle n'est envoyée à aucun serveur (seul le moteur de calcul se télécharge, depuis jsDelivr). Elle est enregistrée dans l'adresse de
           la page ; <strong>partager le lien partage aussi les indisponibilités des équipes</strong>.
         </p>
 
@@ -206,7 +209,7 @@ export default function App() {
                   onBlur={(e) => toucher((e.target as HTMLElement).id)}>
                   <h2 ref={(el) => { titres.current[o.id] = el }} tabIndex={-1} className="text-xl outline-none">{o.titre}</h2>
                   {o.id === "calcul" ? (
-                    <EcranCalcul saison={saison} erreurs={erreurs} allerA={allerA} modifier={modifier}
+                    <EcranCalcul saison={saison} erreurs={erreurs} visible={onglet === "calcul"} allerA={allerA}
                       annoncer={annoncer} onEtat={surEtat} />
                   ) : (
                     <>

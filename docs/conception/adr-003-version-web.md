@@ -56,7 +56,7 @@ d'une exception levée dans un rappel (point 10).
    - Le code vient de `src/planificateur/`, inclus par Vite en texte
      (`import.meta.glob` avec `?raw`, motifs d'exclusion pour
      `adaptateurs/cpsat.py`, `cli.py` et `__pycache__`). `vite.config.ts` :
-     `worker.format: "es"`, `server.fs.allow` vers la racine du dépôt.
+     `worker.format: "es"`, `server.fs.allow` vers `src/planificateur` seulement (jamais `saisons/`).
    - Un essai `vite build` et `vite dev` de ce chargement précède le reste.
    - **Un seul worker vivant à la fois.** Il sert aux vérifications (`check`)
      tant qu'on édite ; au lancement, il devient le worker de calcul ; à la fin
@@ -124,7 +124,7 @@ d'une exception levée dans un rappel (point 10).
    | `verification` | réponse à `check`                        | `erreurs`, `avertissements`, `problemes_certains`, `objectifs` |
    | `etape`        | début d'un objectif                      | `i`, `n`, `nom`, `secondes_restantes`                  |
    | `etape_finie`  | fin d'un objectif, constants compris     | `nom`, `valeur`, `prouve`                              |
-   | `signe_de_vie` | au plus toutes les 5 s, toutes phases    | `secondes` écoulées                                    |
+   | `signe_de_vie` | au plus un toutes les 5 s, sans garantie | (aucun)                                                |
    | `calendrier`   | calendrier meilleur et vérifié           | `etape`, `valeurs` (tous les objectifs actifs), `lignes`, `csv`, `markdown`, `resume` |
    | `fin`          | calcul terminé                           | `statut` (`optimal`, `faisable`, `inconnu`), `etapes`  |
    | `impossible`   | aucun calendrier ne respecte les règles  | `possibilites`, `prouve`, `structurel`, `structurel_incomplet`, `inconnu`, `verifications` |
@@ -247,8 +247,9 @@ d'une exception levée dans un rappel (point 10).
     - Une `panne` après au moins un `calendrier` s'affiche comme `arrete`,
       avec le message de la panne : le meilleur calendrier reste affiché. Après `termine`,
     `arrete` ou `sans_resultat`, un nouveau calcul repasse par
-    `verification` et crée un nouveau worker de calcul ; le worker de
-    vérification, lui, reste. Le dernier calendrier valable, la saison calculée et
+    `verification` et le worker du calcul est terminé ; le suivant n'est
+    créé qu'à la demande suivante, pour qu'un échec de son chargement
+    n'efface pas le résultat affiché. Le dernier calendrier valable, la saison calculée et
     l'heure sont gardés dans `localStorage` à chaque `calendrier` non
     provisoire, sous une clé par nom de saison préfixée par
     `planificateur-championnat:` (l'origine `github.io` est partagée). À
@@ -305,6 +306,65 @@ Les mesures décident de l'architecture : elles passent en premier.
    une saison impossible affiche les vérifications rapides.
 6. **Saisons impossibles** : diagnostic borné, possibilités avec
    identifiants, clé `equipes_du_lieu_ignorees` et son champ.
+
+## Mesures du 14 décembre 2026
+
+Essai jetable (`web/essai/mesures.html`), Chrome, Pyodide 314.0.8, highspy
+1.13.1, un objectif à la fois.
+
+| Mesure                                         | Saison d'exemple | 25 équipes, 25 dates |
+| ---------------------------------------------- | ---------------- | -------------------- |
+| Construction du modèle et du premier objectif  | 0,1 s            | 1,2 à 1,7 s          |
+| Mémoire WebAssembly après un objectif          | 155 Mo           | 108 Mo               |
+| Mémoire après plusieurs calculs, même worker   | 224 Mo           | 224 Mo               |
+| Rappels `cbMipInterrupt` par minute            | environ 480      | environ 17           |
+| Rappels du simplexe et du point intérieur      | 0                | 0                    |
+| Plus long silence, onglet au premier plan      | 4,9 à 6,1 s      | 8,8 à 10,9 s         |
+| Plus long silence, jusqu'à la preuve, arrière-plan |             | 66,5 à 72,3 s        |
+| Exception dans un rappel                       | relevée, arrêt en 2 s |                 |
+
+Conséquences :
+
+- **Rappels du simplexe et du point intérieur abandonnés** : jamais appelés
+  pendant une résolution MIP.
+- Les deux objectifs essayés en arrière-plan ont été prouvés en 81 et
+  117 s ; le long silence précède la preuve, au premier plan comme en
+  arrière-plan probablement (non mesuré au premier plan). L'essai d'une heure
+  en arrière-plan reste à faire avec la vraie page, sur un calcul complet.
+- **Aucune garantie de signe de vie.** Le solveur peut se taire plus d'une
+  minute. La page affiche « Dernière nouvelle du calcul : HH:MM:SS » et ne
+  parle de blocage qu'après 10 minutes de silence ; même alors elle ne
+  propose que d'attendre ou d'arrêter (le meilleur calendrier reste gardé).
+- **Un worker neuf par calcul confirmé** : la mémoire ne redescend jamais
+  (155 puis 224 Mo dans le même worker).
+- **Mémoire raisonnable** : 25 équipes tiennent en moins de 250 Mo.
+
+## Reporté après la première version
+
+Prévu ci-dessus mais pas dans la première version branchée (revue A du code,
+15 décembre 2026) :
+
+- le format versionné et `migrer` (points 6 et 7) : la page normalise les
+  dates à la saisie, `web.py` à la lecture ;
+- le `resume` dans `calendrier` et les versions dans `pret` (point 8) ;
+- la lecture du CSV de la saison précédente par Python dans la page : la page
+  garde `lireAffiches`, aligné sur `read_previous_csv` ;
+- l'onglet Objectifs garde son propre calcul des objectifs sans données ;
+  l'écran Calcul utilise celui de Python ;
+- les saisons de test communes à pytest et Vitest : pytest seul vérifie
+  l'onglet de chaque erreur ;
+- les saisons impossibles (points 12 et 13) : ni diagnostic borné, ni
+  possibilités, ni calendrier provisoire, ni `equipes_du_lieu_ignorees`.
+  L'événement `impossible` ne porte que `problemes_certains` ; la page dit
+  que la suite arrive dans une prochaine version ;
+- les signes de vie entre les phases (point 10) : un seul avant `solve`. La
+  construction (1,7 s à 25 équipes) reste loin du seuil de 10 minutes ;
+- `previous_pairs` (Python), `lirePaires` (client) et la demande `paires` du
+  worker existent mais ne sont pas encore appelés par la page ;
+- l'estimation affichée avant la vérification compte tous les objectifs
+  choisis, y compris ceux sans données ;
+- la clé `localStorage` par nom de saison : deux saisons au même nom partagent
+  leur calendrier gardé ; la page le dit quand la saison diffère.
 
 ## Ce qui n'est pas décidé ici
 

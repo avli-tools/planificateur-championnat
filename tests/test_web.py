@@ -1,0 +1,259 @@
+"""The bridge between the web page and the scheduler (ADR 003, points 4 to 14).
+
+The page sends its season as JSON (``tests/pages``); ``web`` answers with plain
+dictionaries, which Pyodide turns into JavaScript objects.
+"""
+
+import copy
+import json
+import re
+from pathlib import Path
+
+import pytest
+from conftest import make_season
+
+from planificateur import config, web
+from planificateur.objectifs import CRITERIA, active
+
+PAGES = Path(__file__).parent / "pages"
+
+
+def page(**changes) -> dict:
+    data = json.loads((PAGES / "base.json").read_text(encoding="utf-8"))
+    data.update(copy.deepcopy(changes))
+    return data
+
+
+def as_json(data: dict) -> str:
+    return json.dumps(data, ensure_ascii=False)
+
+
+# --- season_from_page ---------------------------------------------------------------
+
+
+def test_the_base_page_is_the_base_test_season():
+    season, _ = web.season_from_page(page())
+    expected = make_season()
+    assert season.teams == expected.teams
+    assert season.dates == expected.dates
+    assert season.matches_per_team == expected.matches_per_team
+    assert season.match_load == expected.match_load
+    assert season.engagement_load == expected.engagement_load
+    assert season.helps_per_team == expected.helps_per_team
+
+
+def test_ids_become_names():
+    data = page(
+        cases={"e-a|d-1": "indisponible", "e-b|d-2": "joue"},
+        interdites=[["e-a", "e-b"]],
+        imposees=[["e-c", "e-d"]],
+        fixes=[{"id": "f-1", "date": "d-3", "equipe1": "e-c", "equipe2": "e-e", "aide": "e-a"}],
+    )
+    season, _ = web.season_from_page(data)
+    first, second, third = season.dates[:3]
+    assert ("A", first) in season.unavailable
+    assert ("B", second) in season.forced
+    assert season.forbidden_pairs == {("A", "B")}
+    assert season.required_pairs == {("C", "D")}
+    [fixed] = season.fixed_matches
+    assert (fixed.date, fixed.teams, fixed.helper) == (third, ("C", "E"), "A")
+
+
+def test_helpers_reserve_bonus_venues_and_previous_pairs():
+    data = page(
+        avecAide=False,
+        equipes=[{**e, "bonus": e["nom"] == "A"} for e in page()["equipes"]],
+        lieux=["Salle A", "Loin"],
+        equipesDuLieu={"Salle A": ["e-a"]},
+        deplacementsLongs={"Loin": ["e-b"]},
+        saisonPrecedente={"fichier": "x.csv", "paires": [["A", "B"], ["C", "Inconnue"]]},
+    )
+    data["dates"][4] |= {"reserve": True, "lieu": "Loin", "matchs": 2}
+    season, _ = web.season_from_page(data)
+    assert season.helps_per_team == 0
+    assert season.engagement_load is None
+    assert season.bonus == {"A"}
+    assert season.reserve == {season.dates[4]}
+    assert season.matches_on(season.dates[4]) == 2
+    assert season.venue(season.dates[4]) == "Loin"
+    assert ("B", "Loin") in season.long_trips
+    assert season.previous_pairs == {frozenset({"A", "B"})}
+    assert any("Inconnue" in w for w in season.warnings)
+
+
+def test_a_fixed_number_of_helps():
+    season, _ = web.season_from_page(page(aidesAuPlusJuste=False, aidesParEquipe=1))
+    assert season.helps_per_team == 1
+
+
+def test_dates_are_read_like_the_page_writes_them():
+    data = page()
+    data["dates"][0]["texte"] = "1.9.2025"
+    season, _ = web.season_from_page(data)
+    assert season.dates[0].isoformat() == "2025-09-01"
+
+
+def test_the_index_turns_names_back_into_ids():
+    _, index = web.season_from_page(page())
+    assert index.team["A"] == "e-a"
+    assert index.date[make_season().dates[0]] == "d-1"
+
+
+# --- check --------------------------------------------------------------------------
+
+
+def test_check_of_a_valid_page():
+    answer = web.check(as_json(page()))
+    assert answer["erreurs"] == []
+    assert answer["problemes_certains"] == []
+    names = [o["nom"] for o in answer["objectifs"]]
+    assert names == page()["objectifs"]
+    by_name = {o["nom"]: o for o in answer["objectifs"]}
+    assert by_name["ecart_matchs"]["actif"] is True
+    assert by_name["matchs_bonus"]["actif"] is False
+    assert by_name["matchs_bonus"]["raison"]
+
+
+def test_each_error_names_its_tab():
+    data = page(matchsParEquipe=0)
+    data["dates"][1]["texte"] = "31/02/2025"
+    answer = web.check(as_json(data))
+    tabs = {e["onglet"] for e in answer["erreurs"]}
+    assert tabs == {"saison", "dates"}
+    assert all(e["message"] for e in answer["erreurs"])
+
+
+def test_every_section_has_a_tab():
+    assert set(web.TABS) == set(config._TOP_LEVEL_KEYS)
+    assert set(web.TABS.values()) <= {"saison", "equipes", "dates", "contraintes", "objectifs"}
+
+
+def test_certain_problems_are_reported_without_solving():
+    cases = {f"e-a|d-{i}": "indisponible" for i in range(1, 6)}
+    answer = web.check(as_json(page(cases=cases)))
+    assert answer["erreurs"] == []
+    assert answer["problemes_certains"]
+
+
+def test_the_page_and_the_scheduler_know_the_same_objectives():
+    source = (Path(__file__).parent.parent / "web/app/src/lib/saison.ts").read_text(
+        encoding="utf-8"
+    )
+    block = source[
+        source.index("export const OBJECTIFS") : source.index("export const ORDRE_PAR_DEFAUT")
+    ]
+    assert set(re.findall(r'nom: "(\w+)"', block)) == set(CRITERIA)
+    assert set(page()["objectifs"]) == set(CRITERIA)
+
+
+def test_a_shape_error_is_a_bug():
+    with pytest.raises(web.PageError):
+        web.check(as_json(page(equipes="pas une liste")))
+
+
+# --- previous season ----------------------------------------------------------------
+
+
+def test_previous_pairs_from_a_provisional_csv():
+    text = (
+        "﻿CALENDRIER PROVISOIRE : il ne respecte pas toutes les contraintes\n"
+        "Date;Équipe 1;Équipe 2;Équipe organisatrice\n"
+        "01/09/2025;A;B;C\n"
+        "08/09/2025;C;D;\n"
+    )
+    assert web.previous_pairs(text) == {"paires": [["A", "B"], ["C", "D"]], "erreur": None}
+
+
+def test_previous_pairs_of_a_bad_csv_explain_why():
+    answer = web.previous_pairs("Date,Équipe 1,Équipe 2\n01/09/2025,A,B\n")
+    assert answer["paires"] == []
+    assert "points-virgules" in answer["erreur"]
+
+
+# --- run ----------------------------------------------------------------------------
+
+
+def run(data: dict, seconds: float = 2) -> list[dict]:
+    events: list[dict] = []
+    web.run(as_json(data), events.append, seconds=seconds)
+    return events
+
+
+def test_run_sends_stages_schedules_and_the_end():
+    events = run(page())
+    kinds = [e["type"] for e in events]
+    assert kinds[-1] == "fin"
+    assert "etape" in kinds and "etape_finie" in kinds and "calendrier" in kinds
+    assert all(e["phase"] == "calcul" for e in events)
+    end = events[-1]
+    assert end["statut"] in ("optimal", "faisable")
+    assert [s["nom"] for s in end["etapes"]]
+    last = [e for e in events if e["type"] == "calendrier"][-1]
+    assert last["lignes"] and last["csv"].startswith("Date;") and last["markdown"]
+    assert set(last["valeurs"]) == set(active(web.season_from_page(page())[0]))
+    stage = next(e for e in events if e["type"] == "etape")
+    assert stage["nom"] in CRITERIA and stage["secondes_restantes"] > 0
+    assert not any(e["type"] == "etape" and e["nom"] == "Terminé" for e in events)
+
+
+def test_schedule_lines_carry_page_ids():
+    events = run(page())
+    line = [e for e in events if e["type"] == "calendrier"][-1]["lignes"][0]
+    assert set(line) >= {"date", "texte", "equipe1", "equipe2", "aide", "bonus"}
+    assert line["date"].startswith("d-") and line["equipe1"].startswith("e-")
+
+
+def test_run_with_errors_sends_them_and_stops():
+    events = run(page(matchsParEquipe=0))
+    assert [e["type"] for e in events] == ["erreurs"]
+
+
+def test_an_impossible_season_is_reported():
+    cases = {f"e-a|d-{i}": "indisponible" for i in range(1, 6)}
+    events = run(page(cases=cases))
+    assert events[-1]["type"] == "impossible"
+    assert events[-1]["problemes_certains"]
+
+
+def test_time_per_objective_is_capped_at_twelve_hours_in_all():
+    assert web.seconds_per_objective("approfondi", 9) == 12 * 3600 // 9
+    assert web.seconds_per_objective("approfondi", 3) == 2 * 3600
+    assert web.seconds_per_objective("rapide", 9) == 5 * 60
+    assert web.seconds_per_objective("rapide", 0) == 5 * 60
+
+
+def test_events_are_plain_json():
+    text = web.to_json({"type": "x", "valeurs": {"a": float("inf"), "b": 1.5}, "l": [float("nan")]})
+    assert json.loads(text) == {"type": "x", "valeurs": {"a": None, "b": 1.5}, "l": [None]}
+
+
+# One mistake per section, and the tab where the page shows it (ADR 003, point 14).
+def _with_date(data: dict, **changes) -> dict:
+    """An extra date: the five others keep the season consistent."""
+    data["dates"].append(data["dates"][0] | {"id": "d-x"} | changes)
+    return data
+
+
+SECTION_CASES = {
+    "saison": lambda d: d | {"matchsParEquipe": 0},
+    "equipes": lambda d: (
+        d | {"equipes": d["equipes"] + [{"id": "e-x", "nom": "A", "bonus": False}]}
+    ),
+    "dates": lambda d: _with_date(d, texte="31/02/2025"),
+    "contraintes": lambda d: (
+        d
+        | {"fixes": [{"id": "f", "date": "d-1", "equipe1": "e-a", "equipe2": "e-b", "aide": "e-a"}]}
+    ),
+    "objectifs": lambda d: d | {"objectifs": d["objectifs"] + ["jours"]},
+}
+
+
+@pytest.mark.parametrize("tab", SECTION_CASES)
+def test_an_error_is_shown_in_its_tab(tab):
+    answer = web.check(as_json(SECTION_CASES[tab](page())))
+    assert {e["onglet"] for e in answer["erreurs"]} == {tab}
+
+
+def test_an_unknown_id_is_a_bug_of_the_page():
+    with pytest.raises(web.PageError):
+        web.check(as_json(page(interdites=[["e-a", "e-inconnue"]])))

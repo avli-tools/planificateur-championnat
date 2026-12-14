@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "nom": "Test",
+  "matchsParEquipe": 2,
+  "avecAide": true,
+  "aidesAuPlusJuste": true,
+  "aidesParEquipe": 1,
+  "chargeMatchs": {
+    "maximum": 2,
+    "jours": 31
+  },
+  "chargeEngagements": {
+    "maximum": 3,
+    "jours": 7
+  },
+  "plafondEcart": 21,
+  "equipes": [
+    {
+      "id": "e-a",
+      "nom": "A",
+      "bonus": false
+    },
+    {
+      "id": "e-b",
+      "nom": "B",
+      "bonus": false
+    },
+    {
+      "id": "e-c",
+      "nom": "C",
+      "bonus": false
+    },
+    {
+      "id": "e-d",
+      "nom": "D",
+      "bonus": false
+    },
+    {
+      "id": "e-e",
+      "nom": "E",
+      "bonus": false
+    }
+  ],
+  "lieux": [
+    "Salle A"
+  ],
+  "dates": [
+    {
+      "id": "d-1",
+      "texte": "01/09/2025",
+      "lieu": "Salle A",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d-2",
+      "texte": "08/09/2025",
+      "lieu": "Salle A",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d-3",
+      "texte": "15/09/2025",
+      "lieu": "Salle A",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d-4",
+      "texte": "22/09/2025",
+      "lieu": "Salle A",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d-5",
+      "texte": "29/09/2025",
+      "lieu": "Salle A",
+      "matchs": 1,
+      "reserve": false
+    }
+  ],
+  "equipesDuLieu": {},
+  "deplacementsLongs": {},
+  "cases": {},
+  "interdites": [],
+  "imposees": [],
+  "fixes": [],
+  "objectifs": [
+    "matchs_bonus",
+    "ecart_matchs",
+    "ecart_matchs_equipes",
+    "deplacements",
+    "jours",
+    "nouvelles_affiches",
+    "regularite",
+    "ecart_engagements",
+    "ecart_engagements_equipes"
+  ],
+  "duree": "rapide",
+  "saisonPrecedente": null
+}
