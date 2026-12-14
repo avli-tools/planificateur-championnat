@@ -12,20 +12,20 @@ Three levels, from the most precise to the most general:
 
 from dataclasses import dataclass, field, replace
 
-from ortools.sat.python import cp_model
-
-from planificateur import modele
+from planificateur import solveur
 from planificateur.config import Load, Season, format_date
-from planificateur.resolution import Options, Result, is_feasible, make_solver, solve
+from planificateur.resolution import Options, Result, is_feasible, solve
+from planificateur.solveur import SoftConstraint
 
 
 @dataclass
 class Diagnosis:
     checks: list[str] = field(default_factory=list)
     # Each option is a minimal list of local constraints whose removal makes the season feasible.
-    options: list[list[modele.SoftConstraint]] = field(default_factory=list)
+    options: list[list[SoftConstraint]] = field(default_factory=list)
     structural: list[str] = field(default_factory=list)
     fallback: Result | None = None  # best schedule once the first option is applied
+    unknown: bool = False  # the time limit was reached before any answer
 
 
 def quick_checks(season: Season) -> list[str]:
@@ -125,7 +125,7 @@ def _window_checks(season: Season, load: Load, places_per_date: int, what: str) 
     return problems
 
 
-def without(season: Season, dropped: list[modele.SoftConstraint]) -> Season:
+def without(season: Season, dropped: list[SoftConstraint]) -> Season:
     """The season without the given local constraints."""
     keys = {s.key for s in dropped}
     return replace(
@@ -144,38 +144,38 @@ def without(season: Season, dropped: list[modele.SoftConstraint]) -> Season:
 
 def minimal_relaxations(
     season: Season, options: Options, max_options: int = 3
-) -> list[list[modele.SoftConstraint]]:
-    """Smallest sets of local constraints to drop, best first ([] if dropping all is not enough)."""
-    sm = modele.build(season, relax_local=True)
-    if not sm.soft:
+) -> list[list[SoftConstraint]] | None:
+    """Smallest sets of local constraints to drop, best first.
+
+    ``[]`` if dropping all of them is not enough, None if the time limit was reached first.
+    """
+    model = solveur.build(season, options.solver, relax_local=True)
+    if not model.soft:
         return []
-    dropped_count = sum(1 - s.kept for s in sm.soft)
-    sm.model.minimize(dropped_count)
-    solver = make_solver(options)
-    status = solver.solve(sm.model)
-    if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+    dropped_count = sum(1 - model.kept[s.key] for s in model.soft)
+    outcome = model.optimize(dropped_count, False, options)
+    if outcome.status == "inconnu":
+        return None
+    if not outcome.found:
         return []
-    best = round(solver.objective_value)
-    sm.model.clear_objective()
-    sm.model.add(dropped_count == best)
+    model.add(dropped_count == round(outcome.value))
 
     results = []
     while True:
-        dropped = [s for s in sm.soft if not solver.value(s.kept)]
+        dropped = model.dropped()
         results.append(dropped)
         if len(results) >= max_options:
             break
         # Look for another set of the same size: keep at least one of these constraints.
-        sm.model.add_bool_or([s.kept for s in dropped])
-        solver = make_solver(options)
-        if solver.solve(sm.model) not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        model.add(sum(model.kept[s.key] for s in dropped) >= 1)
+        if not model.optimize(None, True, options).found:
             break
     return results
 
 
 def _structural(season: Season, options: Options) -> list[str]:
     """Which loosened load limit would make the season feasible (local constraints ignored)."""
-    bare = without(season, modele.build(season, relax_local=True).soft)
+    bare = without(season, solveur.local_constraints(season))
     findings = []
     for attribute, label in (
         ("engagement_load", "charge_engagements"),
@@ -196,7 +196,11 @@ def _structural(season: Season, options: Options) -> list[str]:
 def diagnose(season: Season, options: Options | None = None) -> Diagnosis:
     options = options or Options()
     diagnosis = Diagnosis(checks=quick_checks(season))
-    diagnosis.options = minimal_relaxations(season, options)
+    relaxations = minimal_relaxations(season, options)
+    if relaxations is None:
+        diagnosis.unknown = True
+        return diagnosis
+    diagnosis.options = relaxations
     if diagnosis.options:
         diagnosis.fallback = solve(without(season, diagnosis.options[0]), options)
     else:
@@ -222,6 +226,11 @@ def report(diagnosis: Diagnosis) -> str:
         lines.append("")
         if diagnosis.fallback and diagnosis.fallback.found:
             lines.append("Un calendrier provisoire est proposé avec la possibilité 1.")
+    elif diagnosis.unknown:
+        lines.append(
+            "Le temps imparti n'a pas suffi pour trouver les contraintes en cause. "
+            "Réessayez avec un --temps-max plus grand."
+        )
     else:
         lines.append(
             "Même en ignorant toutes les indisponibilités, présences imposées, rencontres "

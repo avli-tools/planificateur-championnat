@@ -2,8 +2,10 @@
 
 import copy
 
+import pytest
+
 from planificateur import config
-from planificateur.resolution import Options
+from planificateur.resolution import SOLVERS, Options
 
 # Five teams, two matches each, five weekly dates: each team organizes once.
 BASE = {
@@ -17,7 +19,11 @@ BASE = {
     "dates": ["01/09/2025", "08/09/2025", "15/09/2025", "22/09/2025", "29/09/2025"],
 }
 
-FAST = Options(time_limit=10, workers=4)
+
+@pytest.fixture(params=SOLVERS)
+def fast(request) -> Options:
+    """Options for small cases, once per solver: every test using it runs with each solver."""
+    return Options(time_limit=10, workers=4, solver=request.param)
 
 
 def make_data(params=None, **sections):

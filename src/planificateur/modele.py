@@ -9,21 +9,9 @@ from dataclasses import dataclass, field
 
 from ortools.sat.python import cp_model
 
+from planificateur.calendrier import Fixture
 from planificateur.config import Season, format_date
-
-
-@dataclass
-class SoftConstraint:
-    """A local constraint that the diagnostic may drop; ``kept`` is true when it holds."""
-
-    kind: str  # "indisponibilite", "presence", "rencontre_interdite", "match_fixe"
-    item: object  # the (team, date), pair or FixedMatch from the Season
-    description: str
-    kept: cp_model.IntVar
-
-    @property
-    def key(self) -> tuple[str, object]:
-        return (self.kind, self.item)
+from planificateur.solveur import Outcome, SoftConstraint
 
 
 @dataclass
@@ -44,6 +32,7 @@ class SeasonModel:
     plays: dict[tuple[int, int], cp_model.IntVar]  # (t, d)
     organizes: dict[tuple[int, int], cp_model.IntVar]  # (t, d)
     soft: list[SoftConstraint] = field(default_factory=list)
+    kept: dict[tuple[str, object], cp_model.IntVar] = field(default_factory=dict)
     # Objective terms, filled by add_objectives().
     engagement_gap: MinGap | None = None
     match_gap: MinGap | None = None
@@ -142,7 +131,9 @@ def build(season: Season, relax_local: bool = False) -> SeasonModel:
         if not relax_local:
             return []
         kept = model.new_bool_var(f"kept_{len(sm.soft)}")
-        sm.soft.append(SoftConstraint(kind, item, description, kept))
+        constraint = SoftConstraint(kind, item, description)
+        sm.soft.append(constraint)
+        sm.kept[constraint.key] = kept
         return [kept]
 
     # (3) Unavailability: neither play nor organize.
@@ -265,3 +256,70 @@ def _min_gap(sm: SeasonModel, sequence: _Sequence, name: str) -> MinGap:
     overall = model.new_int_var(0, horizon, f"{name}_gap")
     model.add_min_equality(overall, per_team)
     return MinGap(overall, per_team)
+
+
+class CpSatModel:
+    """The CP-SAT model behind the common interface (see solveur.SolverModel)."""
+
+    def __init__(self, season: Season, relax_local: bool = False):
+        self.sm = build(season, relax_local)
+        self.season = season
+        self.soft = self.sm.soft
+        self.kept = self.sm.kept
+        self._solver: cp_model.CpSolver | None = None
+
+    def add(self, constraint) -> None:
+        self.sm.model.add(constraint)
+
+    def objective(self, name: str):
+        sm = self.sm
+        if sm.engagement_gap is None:
+            add_objectives(sm)
+        return {
+            "engagement_gap": sm.engagement_gap.overall,
+            "match_gap": sm.match_gap.overall,
+            "engagement_gap_sum": sum(sm.engagement_gap.per_team),
+            "match_gap_sum": sum(sm.match_gap.per_team),
+            "regularity": sm.regularity_cost,
+        }[name]
+
+    def optimize(self, expr, maximize: bool, options) -> Outcome:
+        model = self.sm.model
+        if expr is None:
+            model.clear_objective()
+        elif maximize:
+            model.maximize(expr)
+        else:
+            model.minimize(expr)
+        solver = cp_model.CpSolver()
+        solver.parameters.max_time_in_seconds = options.time_limit
+        solver.parameters.random_seed = options.seed
+        solver.parameters.num_workers = options.workers
+        status = solver.solve(model)
+        if status == cp_model.INFEASIBLE:
+            return Outcome("impossible")
+        if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            return Outcome("inconnu")
+        self._solver = solver
+        # The next solve starts from this schedule.
+        model.clear_hints()
+        for var in list(self.sm.match.values()) + list(self.sm.organizes.values()):
+            model.add_hint(var, solver.value(var))
+        value = None if expr is None else solver.objective_value
+        return Outcome("optimal" if status == cp_model.OPTIMAL else "faisable", value)
+
+    def fixtures(self) -> list[Fixture]:
+        sm, solver = self.sm, self._solver
+        season = self.season
+        result = []
+        for d, date in enumerate(season.dates):
+            organizer = next(
+                season.teams[t] for t in range(sm.n_teams) if solver.value(sm.organizes[t, d])
+            )
+            for p, (a, b) in enumerate(sm.pairs):
+                if solver.value(sm.match[p, d]):
+                    result.append(Fixture(date, season.teams[a], season.teams[b], organizer))
+        return result
+
+    def dropped(self) -> list[SoftConstraint]:
+        return [s for s in self.soft if not self._solver.value(self.kept[s.key])]

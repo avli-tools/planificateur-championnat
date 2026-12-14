@@ -1,9 +1,10 @@
 """Objectives: the solver must reach the same optimum as an exhaustive search."""
 
+import functools
 import itertools
 
 import pytest
-from conftest import FAST, make_season
+from conftest import make_season
 
 from planificateur.calendrier import Fixture
 from planificateur.resolution import solve
@@ -29,6 +30,7 @@ def score(season, fixtures):
     )
 
 
+@functools.cache  # shared by both solvers' runs; Season is frozen, hence hashable
 def brute_force_best(season):
     choices = [
         (a, b, o)
@@ -59,13 +61,13 @@ def brute_force_best(season):
     ],
     ids=["libre", "indisponibilite", "presences"],
 )
-def test_solver_matches_exhaustive_search(extra):
+def test_solver_matches_exhaustive_search(extra, fast):
     season = make_season(
         TINY["params"], **{k: v for k, v in TINY.items() if k != "params"}, **extra
     )
     best = brute_force_best(season)
 
-    result = solve(season, FAST)
+    result = solve(season, fast)
     assert result.status == "optimal"
     assert check(season, result.fixtures) == []
     stages = [stage.value for stage in result.stages]
@@ -74,19 +76,22 @@ def test_solver_matches_exhaustive_search(extra):
     assert score(season, result.fixtures) == pytest.approx(best)
 
 
-def test_stage_values_agree_with_independent_summary():
+def test_stage_values_agree_with_independent_summary(fast):
     season = make_season()
-    result = solve(season, FAST)
+    result = solve(season, fast)
     summary = summarize(season, result.fixtures)
     gaps = [stage.value for stage in result.stages]
+    assert len(gaps) == 5
     assert summary.engagement_gap == gaps[0]
     assert summary.match_gap == gaps[1]
+    assert sum(t.engagement_gap for t in summary.teams) == gaps[2]
+    assert sum(t.match_gap for t in summary.teams) == gaps[3]
     assert summary.regularity == pytest.approx(gaps[4])
 
 
-def test_engagement_gap_comes_first():
+def test_engagement_gap_comes_first(fast):
     # Organizing right before playing is allowed, but the solver avoids it when it can:
     # with weekly dates, the best smallest gap between engagements is 7 days.
     season = make_season()
-    result = solve(season, FAST)
+    result = solve(season, fast)
     assert result.stages[0].value == 7

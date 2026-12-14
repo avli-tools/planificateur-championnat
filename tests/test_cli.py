@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from planificateur import cli
 from planificateur.cli import IMPOSSIBLE, INVALID_CONFIG, OK, OUTPUT_ERROR, main
 
 ROOT = Path(__file__).parent.parent
@@ -69,10 +70,39 @@ def test_impossible_season_writes_a_provisional_schedule(small, capsys):
     assert "Calendrier provisoire" in provisional.read_text(encoding="utf-8")
 
 
+@pytest.mark.lent
 def test_example_season(tmp_path):
-    """The anonymized example: the CLI re-checks the schedule with the independent validator."""
+    """The anonymized example: the CLI re-checks the schedule with the independent validator.
+
+    Slow: with 2 s per stage, CP-SAT sometimes found nothing on a loaded machine.
+    """
     config = tmp_path / "saison-exemple.yaml"
     shutil.copy(ROOT / "exemples" / "saison-exemple.yaml", config)
-    assert main([str(config), "-t", "2"]) == OK
+    assert main([str(config), "-t", "20"]) == OK
     csv = (tmp_path / "saison-exemple-calendrier.csv").read_text(encoding="utf-8-sig")
     assert len(csv.splitlines()) == 23
+
+
+def test_solver_option(small, capsys, monkeypatch):
+    seen = []
+    real_solve = cli.solve
+    monkeypatch.setattr(cli, "solve", lambda s, o: seen.append(o) or real_solve(s, o))
+    assert main([str(small), "-t", "5", "--solveur", "highs"]) == OK
+    assert [o.solver for o in seen] == ["highs"]
+    assert "(optimal)" in capsys.readouterr().out
+
+
+def test_default_solver_is_cp_sat(small, monkeypatch):
+    seen = []
+    real_solve = cli.solve
+    monkeypatch.setattr(cli, "solve", lambda s, o: seen.append(o) or real_solve(s, o))
+    assert main([str(small), "-t", "5"]) == OK
+    assert [o.solver for o in seen] == ["cp-sat"]
+
+
+def test_unknown_solver_option(small, capsys):
+    with pytest.raises(SystemExit) as exc:
+        main([str(small), "--solveur", "gurobi"])
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    assert "gurobi" in err and "cp-sat" in err and "highs" in err

@@ -1,12 +1,16 @@
-"""Lexicographic solving: each objective is optimized, then frozen, before the next one."""
+"""Lexicographic solving: each objective is optimized, then frozen, before the next one.
+
+Solver-independent: the model comes from ``solveur.build`` (CP-SAT or HiGHS).
+"""
 
 from dataclasses import dataclass, field
 
-from ortools.sat.python import cp_model
-
-from planificateur import modele
+from planificateur import solveur, validateur
 from planificateur.calendrier import Fixture
 from planificateur.config import Season
+from planificateur.solveur import SOLVERS
+
+__all__ = ["SOLVERS", "Options", "Result", "Stage", "is_feasible", "solve"]
 
 
 @dataclass(frozen=True)
@@ -31,92 +35,51 @@ class Result:
 class Options:
     time_limit: float = 30.0  # seconds, per stage
     seed: int = 0
-    workers: int = 0  # 0: all available cores
+    workers: int = 0  # 0: all available cores (CP-SAT only; HiGHS always uses one)
+    solver: str = "cp-sat"
 
-
-def make_solver(options: Options) -> cp_model.CpSolver:
-    solver = cp_model.CpSolver()
-    solver.parameters.max_time_in_seconds = options.time_limit
-    solver.parameters.random_seed = options.seed
-    solver.parameters.num_workers = options.workers
-    return solver
-
-
-def extract(sm: modele.SeasonModel, solver: cp_model.CpSolver) -> list[Fixture]:
-    season = sm.season
-    fixtures = []
-    for d, date in enumerate(season.dates):
-        organizer = next(
-            season.teams[t] for t in range(sm.n_teams) if solver.value(sm.organizes[t, d])
-        )
-        for p, (a, b) in enumerate(sm.pairs):
-            if solver.value(sm.match[p, d]):
-                fixtures.append(Fixture(date, season.teams[a], season.teams[b], organizer))
-    return fixtures
-
-
-def _hint(sm: modele.SeasonModel, solver: cp_model.CpSolver) -> None:
-    sm.model.clear_hints()
-    for var in list(sm.match.values()) + list(sm.organizes.values()):
-        sm.model.add_hint(var, solver.value(var))
+    def __post_init__(self) -> None:
+        if self.solver not in SOLVERS:
+            raise ValueError(
+                f"Solveur inconnu : « {self.solver} ». Solveurs possibles : {', '.join(SOLVERS)}."
+            )
 
 
 def solve(season: Season, options: Options | None = None) -> Result:
     """Find the best schedule, optimizing the objectives one after the other (see README)."""
     options = options or Options()
-    sm = modele.build(season)
-    modele.add_objectives(sm)
-    scale = season.matches_per_team + 1  # regularity costs are scaled, see add_objectives()
-
-    stages = [
-        # Smallest gaps first, then the per-team sums as tie-breaks.
-        ("Écart minimal entre deux engagements (jours)", sm.engagement_gap.overall, True, 1),
-        ("Écart minimal entre deux matchs (jours)", sm.match_gap.overall, True, 1),
-        (
-            "Somme des écarts minimaux entre engagements, par équipe (jours)",
-            sum(sm.engagement_gap.per_team),
-            True,
-            1,
-        ),
-        (
-            "Somme des écarts minimaux entre matchs, par équipe (jours)",
-            sum(sm.match_gap.per_team),
-            True,
-            1,
-        ),
-        ("Écart total à la répartition idéale (jours)", sm.regularity_cost, False, scale),
-    ]
+    model = solveur.build(season, options.solver)
     result = Result(status="optimal")
-    for label, expr, maximize, divisor in stages:
-        if maximize:
-            sm.model.maximize(expr)
-        else:
-            sm.model.minimize(expr)
-        solver = make_solver(options)
-        status = solver.solve(sm.model)
-        if status == cp_model.INFEASIBLE:
+    for spec in solveur.STAGES:
+        expr = model.objective(spec.name)
+        outcome = model.optimize(expr, spec.maximize, options)
+        if outcome.status == "impossible":
             return Result(status="impossible")
-        if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        if not outcome.found:
             if not result.fixtures:
                 return Result(status="inconnu")
             result.status = "faisable"  # keep the previous stage's schedule
             break
-        value = round(solver.objective_value)
-        proven = status == cp_model.OPTIMAL
+        fixtures = model.fixtures()
+        # Measured on the schedule: a solver's objective may understate an unproven solution.
+        divisor = spec.divisor(season)
+        value = spec.measure(validateur.summarize(season, fixtures))
+        value = round(value * divisor) / divisor  # an integer in the solver's units
+        proven = outcome.status == "optimal"
         if not proven:
             result.status = "faisable"
-        result.stages.append(Stage(label, value / divisor, proven))
-        result.fixtures = extract(sm, solver)
+        result.stages.append(Stage(spec.label, value, proven))
+        result.fixtures = fixtures
         # Freeze this objective before optimizing the next one.
-        sm.model.add(expr >= value if maximize else expr <= value)
-        _hint(sm, solver)
+        bound = round(value * divisor)
+        model.add(expr >= bound if spec.maximize else expr <= bound)
     return result
 
 
 def is_feasible(season: Season, options: Options | None = None) -> bool | None:
     """True / False, or None when the time limit is reached without an answer."""
-    sm = modele.build(season)
-    status = make_solver(options or Options()).solve(sm.model)
-    if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+    options = options or Options()
+    outcome = solveur.build(season, options.solver).optimize(None, True, options)
+    if outcome.found:
         return True
-    return False if status == cp_model.INFEASIBLE else None
+    return False if outcome.status == "impossible" else None
