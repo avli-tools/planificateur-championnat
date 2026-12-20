@@ -114,3 +114,12 @@
     outline-offset: 2px;
     }
 }
+/* Fondu des cases de la grille du calendrier (ADR 004), utilisé en motion-safe seulement. */
+@keyframes apparition {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

@@ -168,8 +168,16 @@ export function etiquetteCase(s: Saison, c: CaseCalendrier, choisie: boolean): s
 }
 
 /** La saison actuelle sert de référence si le calendrier s'y applique encore
- *  (décidé le 20 décembre 2026) ; sinon, la saison du calcul. */
-export function saisonDeReference(calcul: Saison, actuelle: Saison, p: Planning): "actuelle" | "calcul" {
+ *  (décidé le 20 décembre 2026) ; sinon, la saison du calcul. La compatibilité se juge
+ *  sur le calendrier calculé `p` : ses dates jouées gardent leur jour. Les dates de la
+ *  version affichée doivent seulement exister dans la saison actuelle, pour qu'un match
+ *  déplacé vers une date ajoutée après le calcul ne fasse pas basculer la référence. */
+export function saisonDeReference(
+  calcul: Saison,
+  actuelle: Saison,
+  p: Planning,
+  affiche: Planning = p,
+): "actuelle" | "calcul" {
   const ids = (s: Saison) => s.equipes.map((e) => e.id).sort().join("|")
   if (ids(calcul) !== ids(actuelle)) return "calcul"
   if (calcul.matchsParEquipe !== actuelle.matchsParEquipe) return "calcul"
@@ -182,6 +190,8 @@ export function saisonDeReference(calcul: Saison, actuelle: Saison, p: Planning)
     const j = jourDe(actuelle, date)
     if (j === null || j !== jourDe(calcul, date)) return "calcul"
   }
+  for (const date of new Set(affiche.matchs.map((m) => m.date)))
+    if (jourDe(actuelle, date) === null) return "calcul"
   return valider(actuelle).length ? "calcul" : "actuelle"
 }
 

@@ -232,6 +232,8 @@ describe("annuler, revenir et vérifier", () => {
     const e = fait(init(), act("eA", "d1"), act("eC", "d2"))
     const x = fait(e, { type: "verification_recue", version: e.version, resultat: { ok: false, raison: "hors ligne" } })
     expect(x.verification).toEqual({ type: "echouee", raison: "hors ligne" })
+    expect(x.message).toBe("Vérification impossible : hors ligne")
+    expect(x.nMessage).toBe(e.nMessage + 1)
     const r = fait(x, { type: "reessayer" })
     expect(r.verification.type).toBe("en_cours")
     expect(r.version).toBeGreaterThan(x.version)

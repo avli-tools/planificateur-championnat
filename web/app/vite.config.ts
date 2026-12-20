@@ -14,5 +14,5 @@ export default defineConfig({
   worker: { format: "es" },
   // Seulement le code Python : saisons/ (données réelles) ne doit jamais être servi.
   server: { fs: { allow: [path.resolve(depot, "src/planificateur"), import.meta.dirname] } },
-  test: { include: ["src/**/*.test.ts"] },
+  test: { include: ["src/**/*.test.{ts,tsx}"] },
 })

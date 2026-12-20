@@ -205,6 +205,14 @@ describe("saisonDeReference", () => {
     expect(saisonDeReference(saison(), actuelle, P())).toBe("actuelle")
   })
 
+  it("garde la saison actuelle quand un match est déplacé vers une date ajoutée après le calcul", () => {
+    const actuelle = saison()
+    actuelle.dates.push({ id: "d4", texte: "07/01/2027", lieu: "Cazard", matchs: 1, reserve: true })
+    const affiche = { ...P(), matchs: P().matchs.map((m, i) => (i === 0 ? { ...m, date: "d4" } : m)) }
+    expect(saisonDeReference(saison(), actuelle, P(), affiche)).toBe("actuelle")
+    expect(saisonDeReference(saison(), saison(), P(), affiche)).toBe("calcul")
+  })
+
   it("revient à la saison du calcul sinon", () => {
     const cas: ((s: Saison) => void)[] = [
       (s) => { s.equipes.pop() }, // équipe retirée

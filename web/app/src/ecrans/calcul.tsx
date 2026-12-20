@@ -1,54 +1,36 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react"
+import { GrilleCalendrier } from "@/components/grille-calendrier"
 import { Button } from "@/components/ui/button"
 import { Progress } from "@/components/ui/progress"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { ClientMoteur } from "@/calcul/client"
-import { etatCalcul, type EtapeVue, type EtatCalcul, type Pendant, type Statut } from "@/calcul/etat"
+import { casesCalendrier, doitAfficher, heureLisible, planningDe, type RegleSituee } from "@/calcul/grille"
+import { etatCalcul, type EtatCalcul, type Pendant } from "@/calcul/etat"
 import type { Calendrier as CalendrierMoteur, Evenement, LigneCalendrier, Verification } from "@/calcul/evenements"
-import { telecharger } from "@/lib/fichiers"
-import { OBJECTIFS, jourSemaine, lireDate, tempsParObjectif, type Erreur, type Onglet, type Saison } from "@/lib/saison"
+import { OBJECTIFS, tempsParObjectif, type Erreur, type Onglet, type Saison } from "@/lib/saison"
 import { dureeLisible } from "./objectifs"
 import { Section } from "./commun"
+import { EcranResultat } from "./resultat"
+import { bonusDe, cleSaison as cle, corrigeValide, type CorrigeGarde } from "@/calcul/garde"
+import { ListeEtapes } from "./tableaux"
 
 export type TypeEtat = EtatCalcul["type"]
 
-const STATUT: Record<Statut, string> = {
-  a_venir: "à venir",
-  en_cours: "en cours",
-  a_la_fin: "valeur mesurée à la fin du calcul",
-  prouve: "certain d'être le meilleur",
-  meilleur: "meilleur trouvé dans le temps imparti",
-  interrompu: "interrompu",
-  non_traite: "non traité : temps écoulé",
-}
-// Les objectifs « chaque équipe » additionnent l'écart de chaque équipe.
-const UNITE: Record<string, string> = {
-  ecart_matchs: " jours",
-  ecart_engagements: " jours",
-  ecart_matchs_equipes: " jours, cumulés sur les équipes",
-  ecart_engagements_equipes: " jours, cumulés sur les équipes",
-}
 // Le solveur peut se taire plus d'une minute (mesures de l'ADR 003) : on ne parle de
 // blocage qu'après dix minutes sans nouvelle.
 const SILENCE_INQUIETANT = 10 * 60 * 1000
 
-/** Une clé par nom de saison : l'adresse github.io est partagée avec d'autres outils. */
-const cle = (nom: string) => `planificateur-championnat:${nom}`
-type Enregistre = { quand: string; saison: string; calendrier: CalendrierMoteur }
+type Enregistre = { quand: string; saison: string; calendrier: CalendrierMoteur; corrige?: CorrigeGarde }
 
 function lireEnregistre(nom: string): Enregistre | null {
   try {
     const e = JSON.parse(localStorage.getItem(cle(nom)) ?? "null")
-    return e && typeof e.saison === "string" && e.calendrier ? e : null
+    if (!(e && typeof e.saison === "string" && e.calendrier)) return null
+    // Un « corrige » mal formé est ignoré : le calendrier calculé reste utilisable.
+    return { ...e, corrige: corrigeValide(e.corrige) }
   } catch {
     return null
   }
 }
-
-const valeurLisible = (nom: string, v: number | null | undefined) =>
-  v === null || v === undefined
-    ? "–"
-    : v.toLocaleString("fr-CH", { maximumFractionDigits: 1 }) + (UNITE[nom] ?? "")
 
 const creerWorker = () => new Worker(new URL("../calcul/moteur.worker.ts", import.meta.url), { type: "module" })
 
@@ -88,6 +70,13 @@ export function EcranCalcul({ saison: s, erreurs, visible, allerA, annoncer, onE
   client.current ??= new ClientMoteur(creerWorker, ecouter)
 
   useEffect(() => () => client.current?.fermer(), [])
+  const verificateur = useMemo(
+    () => ({
+      verifierCalendrier: (page: string, lignes: LigneCalendrier[], corrige: boolean) =>
+        client.current!.verifierCalendrier(page, lignes, corrige),
+    }),
+    [],
+  )
 
   // Le moteur (une trentaine de Mo, gardés en cache) n'est chargé qu'à l'ouverture de l'onglet.
   useEffect(() => {
@@ -122,7 +111,8 @@ export function EcranCalcul({ saison: s, erreurs, visible, allerA, annoncer, onE
       // stockage plein ou refusé : le calendrier reste affiché et téléchargeable
     }
   }, [calendrier, saisonCalculee])
-  useEffect(() => setEnregistre(lireEnregistre(s.nom)), [s.nom])
+  // Relu à chaque changement d'écran : l'écran du résultat y écrit la version corrigée.
+  useEffect(() => setEnregistre(lireEnregistre(s.nom)), [s.nom, etat.type])
 
   useEffect(() => onEtat(etat.type, telecharge), [etat.type, telecharge, onEtat])
   const premier = useRef(true)
@@ -206,6 +196,12 @@ export function EcranCalcul({ saison: s, erreurs, visible, allerA, annoncer, onE
   const bloquant = erreurs.length > 0 || erreursPython.length > 0 || (verification?.problemes_certains.length ?? 0) > 0
 
   const lancer = () => {
+    const g = lireEnregistre(s.nom)
+    if (
+      g?.corrige && !g.corrige.telecharge &&
+      !confirm("Une version corrigée à la main est gardée et n'a pas été téléchargée : le nouveau calcul la remplacera. Lancer quand même ?")
+    )
+      return
     setTelecharge(false)
     const requete = client.current!.lancer(page, s.duree)
     envoyer({ type: "lancer", requete, saison: page, objectifs: actifs, maintenant: Date.now() })
@@ -220,7 +216,7 @@ export function EcranCalcul({ saison: s, erreurs, visible, allerA, annoncer, onE
   }
   const recommencer = () => {
     const resultat = etat.type === "termine" || etat.type === "arrete"
-    if (resultat && !telecharge && !confirm("Le calendrier n'a pas été téléchargé : il sera perdu. Recommencer quand même ?"))
+    if (resultat && !telecharge && !confirm("Le calendrier affiché n'a pas été téléchargé. Il reste gardé dans ce navigateur jusqu'au prochain calcul. Recommencer quand même ?"))
       return
     if (etat.type === "panne") client.current!.arreter()
     envoyer({ type: "recommencer" })
@@ -328,7 +324,8 @@ export function EcranCalcul({ saison: s, erreurs, visible, allerA, annoncer, onE
         {enregistre && (
           <div className="rounded-lg border-2 border-avli-noir p-3">
             <p>
-              Un calendrier du {enregistre.quand} pour la saison « {s.nom} » est gardé dans ce navigateur.
+              Un calendrier du {enregistre.quand} pour la saison « {s.nom} » est gardé dans ce navigateur
+              {enregistre.corrige ? `, avec une version corrigée à la main le ${enregistre.corrige.quand}` : ""}.
             </p>
             {enregistre.saison !== page && (
               <p className="text-sm">Il a été calculé pour une autre version de la saison que celle ouverte ici.</p>
@@ -337,8 +334,10 @@ export function EcranCalcul({ saison: s, erreurs, visible, allerA, annoncer, onE
               <Button
                 size="lg"
                 onClick={() => {
-                  setTelecharge(false)
-                  envoyer({ type: "afficher_garde", ...enregistre })
+                  const g = lireEnregistre(s.nom) ?? enregistre
+                  setEnregistre(g)
+                  setTelecharge(!!g.corrige?.telecharge)
+                  envoyer({ type: "afficher_garde", saison: g.saison, calendrier: g.calendrier, quand: g.quand })
                 }}>
                 L'afficher
               </Button>
@@ -346,7 +345,8 @@ export function EcranCalcul({ saison: s, erreurs, visible, allerA, annoncer, onE
                 size="lg"
                 variant="outline"
                 onClick={() => {
-                  if (!confirm("Jeter ce calendrier ? Il ne pourra pas être récupéré.")) return
+                  const quoi = enregistre.corrige ? "Jeter ce calendrier et sa version corrigée ?" : "Jeter ce calendrier ?"
+                  if (!confirm(`${quoi} Ils ne pourront pas être récupérés.`)) return
                   localStorage.removeItem(cle(s.nom))
                   setEnregistre(null)
                 }}>
@@ -470,6 +470,7 @@ export function EcranCalcul({ saison: s, erreurs, visible, allerA, annoncer, onE
         <Button size="lg" variant="outline" className="h-11 border-2 border-avli-noir" onClick={arreter}>
           Arrêter et garder le meilleur calendrier trouvé
         </Button>
+        <GrilleEnDirect saison={etat.saison} calendrier={etat.calendrier} maintenant={maintenant} />
       </div>
     )
   }
@@ -509,166 +510,71 @@ export function EcranCalcul({ saison: s, erreurs, visible, allerA, annoncer, onE
     )
   }
 
-  // termine, arrete ou garde : un calendrier valable, lu sur la saison de son calcul.
-  const c: Saison = JSON.parse(etat.saison)
-  const change = etat.saison !== page
-  const cal = etat.calendrier
-  const entete =
-    etat.type === "garde"
-      ? `Calendrier gardé du ${etat.quand}`
-      : etat.type === "arrete"
-        ? "Calcul arrêté : voici le meilleur calendrier trouvé"
-        : "Calendrier prêt"
+  // termine, arrete ou garde : un calendrier valable, corrigeable (ADR 004).
   return (
-    <div className="space-y-6">
-      <div className="rounded-lg bg-avli-cyan p-4 text-avli-noir">
-        {titreEtat(entete)}
-        <p className="text-sm">Il respecte toutes les règles obligatoires. Téléchargez-le avant de quitter la page.</p>
-        {etat.type === "arrete" && etat.message && (
-          <p className="text-sm">Le moteur s'est arrêté : {etat.message.trim().split("\n").pop()}</p>
-        )}
-        {etat.type === "termine" && !etat.optimal && (
-          <p className="text-sm">
-            Tous les objectifs n'ont pas pu être prouvés les meilleurs dans le temps donné : voir le détail ci-dessous. Une
-            durée plus longue peut donner un meilleur calendrier.
-          </p>
-        )}
-      </div>
-      {change && (
-        <p className="rounded-lg border-2 border-avli-noir p-3">
-          La saison a changé depuis ce calcul : ce calendrier ne tient pas compte des modifications. Relancez le calcul
-          pour en tenir compte.
+    <EcranResultat
+      key={etat.type === "garde" ? `garde-${etat.quand}` : `calcul-${etat.requete}`}
+      type={etat.type}
+      saisonCalcul={etat.saison}
+      page={page}
+      calendrier={etat.calendrier}
+      etapes={etat.type === "garde" ? undefined : etat.etapes}
+      optimal={etat.type === "termine" ? etat.optimal : undefined}
+      message={etat.type === "arrete" ? etat.message : undefined}
+      quand={etat.type === "garde" ? etat.quand : undefined}
+      corrigeGarde={etat.type === "garde" && enregistre?.saison === etat.saison ? enregistre.corrige : undefined}
+      client={verificateur}
+      annoncer={annoncer}
+      telecharge={telecharge}
+      setTelecharge={setTelecharge}
+      recommencer={recommencer}
+      visible={visible}
+      titre={(texte) => titreEtat(texte)}
+    />
+  )
+}
+
+/** Le meilleur calendrier trouvé, affiché au plus toutes les cinq secondes au tic de
+ *  l'horloge de l'écran, avec un fondu sur les cases qui changent (ADR 004, section 3). */
+export function GrilleEnDirect({ saison, calendrier, maintenant }: {
+  saison: string
+  calendrier: CalendrierMoteur | null
+  maintenant: number
+}) {
+  const s: Saison = useMemo(() => JSON.parse(saison), [saison])
+  const [affiche, setAffiche] = useState<{ calendrier: CalendrierMoteur; quand: number; premier: boolean } | null>(null)
+  const [fige, setFige] = useState(false)
+  // La phase « provisoire » (saison impossible) n'est pas montrée en direct.
+  const recu = calendrier && calendrier.phase !== "provisoire" ? calendrier : null
+  // Mis à jour pendant le rendu (motif « état dérivé » de React) : chaque tic de
+  // l'horloge rend l'écran, et le plus récent s'affiche si cinq secondes sont passées.
+  if (!fige && recu && recu !== affiche?.calendrier && doitAfficher(affiche?.quand ?? null, maintenant))
+    setAffiche({ calendrier: recu, quand: maintenant, premier: affiche === null })
+  const cases = useMemo(
+    () => casesCalendrier(s, planningDe(affiche?.calendrier.lignes ?? []), [], bonusDe(affiche?.calendrier.lignes ?? [])),
+    [s, affiche],
+  )
+  const heure = affiche ? heureLisible(new Date(affiche.quand)) : ""
+  return (
+    <Section titre="Meilleur calendrier trouvé">
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="text-sm">
+          {!affiche
+            ? "La grille se remplira dès le premier calendrier valable."
+            : fige
+              ? `Figée à ${heure} ; le calcul continue.`
+              : `Meilleur calendrier trouvé, affiché à ${heure}.`}
         </p>
-      )}
-      {etat.type !== "garde" && <ListeEtapes etapes={etat.etapes} valeurs={cal.valeurs} />}
-      <div className="flex flex-wrap gap-3">
-        <Button
-          size="lg"
-          className="h-11 px-6 text-base"
-          onClick={() => {
-            telecharger(`${c.nom}.csv`, cal.csv, "text/csv")
-            setTelecharge(true)
-          }}>
-          Télécharger le CSV (tableur)
-        </Button>
-        <Button
-          size="lg"
-          variant="outline"
-          className="h-11"
-          onClick={() => {
-            telecharger(`${c.nom}.md`, cal.markdown, "text/markdown")
-            setTelecharge(true)
-          }}>
-          Télécharger le Markdown
-        </Button>
+        {affiche && (
+          <Button size="lg" variant="outline" aria-pressed={fige} onClick={() => setFige(!fige)}>
+            Figer la grille
+          </Button>
+        )}
       </div>
-      <Calendrier saison={c} lignes={cal.lignes} titre="Calendrier" />
-      <ParEquipe saison={c} lignes={cal.lignes} />
-      <div className="border-t border-border pt-4">
-        <Button size="lg" variant="ghost" className="h-11" onClick={recommencer}>
-          Recommencer un calcul
-        </Button>
-      </div>
-    </div>
-  )
-}
-
-function Calendrier({ saison: s, lignes, titre }: { saison: Saison; lignes: LigneCalendrier[]; titre: string }) {
-  const nom = (id: string) => s.equipes.find((e) => e.id === id)?.nom ?? ""
-  const lieu = (id: string) => s.dates.find((d) => d.id === id)?.lieu ?? ""
-  return (
-    <Section titre={titre}>
-      <div className="overflow-x-auto">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Date</TableHead>
-              <TableHead>Jour</TableHead>
-              <TableHead>Lieu</TableHead>
-              <TableHead>Équipe 1</TableHead>
-              <TableHead>Équipe 2</TableHead>
-              {s.avecAide && <TableHead>Équipe aide</TableHead>}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {lignes.map((l, k) => (
-              <TableRow key={k}>
-                <TableCell>{l.texte}</TableCell>
-                <TableCell>{jourSemaine(l.texte)}</TableCell>
-                <TableCell>{lieu(l.date)}</TableCell>
-                <TableCell>{nom(l.equipe1)}</TableCell>
-                <TableCell>
-                  {nom(l.equipe2)}
-                  {l.bonus && (
-                    <span className="ml-2 rounded bg-avli-jaune px-1.5 text-xs font-bold text-avli-noir">match bonus</span>
-                  )}
-                </TableCell>
-                {s.avecAide && <TableCell>{nom(l.aide)}</TableCell>}
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
+      <GrilleCalendrier saison={s} cases={cases} regles={AUCUNE} mode="lecture" choisies={VIDE} fondu={!!affiche && !affiche.premier} />
     </Section>
   )
 }
+const VIDE = new Set<string>()
+const AUCUNE: RegleSituee[] = []
 
-function ParEquipe({ saison: s, lignes }: { saison: Saison; lignes: LigneCalendrier[] }) {
-  const jours = (a: string, b: string) => Math.round((+lireDate(b)! - +lireDate(a)!) / 86400000)
-  return (
-    <Section titre="Par équipe">
-      <div className="overflow-x-auto">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Équipe</TableHead>
-              <TableHead>Matchs</TableHead>
-              {s.avecAide && <TableHead>Aides</TableHead>}
-              <TableHead>Plus petit écart entre deux matchs</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {s.equipes.map((e) => {
-              const matchs = lignes.filter((l) => l.equipe1 === e.id || l.equipe2 === e.id).map((l) => l.texte)
-              const ecarts = matchs.slice(1).map((d, k) => jours(matchs[k], d))
-              const aides = new Set(lignes.filter((l) => l.aide === e.id).map((l) => l.date)).size
-              return (
-                <TableRow key={e.id}>
-                  <TableCell>{e.nom}</TableCell>
-                  <TableCell>{matchs.join(", ")}</TableCell>
-                  {s.avecAide && <TableCell>{aides}</TableCell>}
-                  <TableCell>{ecarts.length ? `${Math.min(...ecarts)} jours` : "–"}</TableCell>
-                </TableRow>
-              )
-            })}
-          </TableBody>
-        </Table>
-      </div>
-    </Section>
-  )
-}
-
-function ListeEtapes({ etapes, valeurs }: { etapes: EtapeVue[]; valeurs?: Record<string, number> }) {
-  return (
-    <ol className="space-y-1">
-      {etapes.map((e, k) => {
-        // Les valeurs du calendrier affiché d'abord : celui du solveur peut différer (ADR 001).
-        const v = valeurs?.[e.nom] ?? e.valeur
-        return (
-          <li key={e.nom} className="flex flex-wrap items-baseline gap-x-2">
-            <span className="w-6 text-right" aria-hidden>
-              {k + 1}
-            </span>
-            <span className={e.statut === "a_venir" ? "text-muted-foreground" : e.statut === "en_cours" ? "font-bold" : ""}>
-              {OBJECTIFS[e.nom]?.libelle ?? e.nom}
-            </span>
-            <span className="text-sm text-muted-foreground">
-              : {STATUT[e.statut]}
-              {v !== undefined && e.statut !== "a_venir" && `, ${valeurLisible(e.nom, v)}`}
-            </span>
-          </li>
-        )
-      })}
-    </ol>
-  )
-}

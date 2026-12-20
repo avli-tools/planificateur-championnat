@@ -1,5 +1,6 @@
-import { useRef, useState, type KeyboardEvent } from "react"
+import { useState } from "react"
 import { Trash2 } from "lucide-react"
+import { CASE_VISIBLE, useGrilleClavier } from "@/components/grille-clavier"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -9,35 +10,9 @@ import { ErreursOnglet, Section, type EcranProps } from "./commun"
 const SUIVANT: Record<string, EtatCase | undefined> = { "": "indisponible", indisponible: "joue", joue: undefined }
 const TEXTE: Record<string, string> = { "": "disponible", indisponible: "indisponible", joue: "doit jouer" }
 
-/** Grille équipes × dates (motif ARIA « grid ») : une seule case reçoit le focus de tabulation ;
- *  les flèches, Début et Fin déplacent, Ctrl+Début et Ctrl+Fin vont à la première et à la dernière case. */
+/** Grille équipes × dates (motif ARIA « grid », crochet partagé useGrilleClavier). */
 function Grille({ saison: s, modifier }: { saison: Saison; modifier: EcranProps["modifier"] }) {
-  const [brut, setFocus] = useState<[number, number]>([0, 0])
-  // Borné à chaque rendu : une équipe ou une date retirée ne laisse pas la grille sans case atteignable.
-  const focus: [number, number] = [
-    Math.min(brut[0], Math.max(0, s.equipes.length - 1)),
-    Math.min(brut[1], Math.max(0, s.dates.length - 1)),
-  ]
-  const table = useRef<HTMLTableElement>(null)
-  const aller = (i: number, j: number) => {
-    const ii = Math.max(0, Math.min(s.equipes.length - 1, i))
-    const jj = Math.max(0, Math.min(s.dates.length - 1, j))
-    setFocus([ii, jj])
-    table.current?.querySelector<HTMLButtonElement>(`[data-case="${ii}-${jj}"]`)?.focus()
-  }
-  const clavier = (e: KeyboardEvent, i: number, j: number) => {
-    const deplacement: Record<string, [number, number]> = {
-      ArrowUp: [i - 1, j], ArrowDown: [i + 1, j], ArrowLeft: [i, j - 1], ArrowRight: [i, j + 1],
-      Home: e.ctrlKey ? [0, 0] : [i, 0],
-      End: e.ctrlKey ? [s.equipes.length - 1, s.dates.length - 1] : [i, s.dates.length - 1],
-      PageUp: [0, j], PageDown: [s.equipes.length - 1, j],
-    }
-    const cible = deplacement[e.key]
-    if (cible) {
-      e.preventDefault()
-      aller(...cible)
-    }
-  }
+  const { ref: table, proprietes } = useGrilleClavier(s.equipes.length, s.dates.length)
   const changer = (equipe: string, date: string) =>
     modifier((x) => {
       const cle = `${equipe}|${date}`
@@ -79,14 +54,11 @@ function Grille({ saison: s, modifier }: { saison: Saison; modifier: EcranProps[
                   <td key={d.id} role="gridcell" className="border border-border p-0">
                     <button
                       type="button"
-                      data-case={`${i}-${j}`}
-                      tabIndex={focus[0] === i && focus[1] === j ? 0 : -1}
-                      onFocus={() => setFocus([i, j])}
-                      onKeyDown={(ev) => clavier(ev, i, j)}
+                      {...proprietes(i, j)}
                       onClick={() => changer(e.id, d.id)}
                       aria-label={`${e.nom}, ${jourSemaine(d.texte)} ${d.texte} : ${TEXTE[etat]}`}
                       className={
-                        "flex size-8 items-center justify-center text-xs font-bold " +
+                        `flex size-8 items-center justify-center text-xs font-bold ${CASE_VISIBLE} ` +
                         (etat === "indisponible"
                           ? "bg-avli-gris text-white"
                           : etat === "joue"

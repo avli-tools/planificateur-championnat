@@ -125,10 +125,16 @@ describe("ClientMoteur.verifierCalendrier (ADR 004)", () => {
     const { client, workers } = pret()
     const p = client.verifierCalendrier("{}", LIGNES)
     const d = derniere(workers[0])
-    expect(d).toMatchObject({ type: "verifier_calendrier", page: "{}" })
+    expect(d).toMatchObject({ type: "verifier_calendrier", page: "{}", corrige: true })
     expect(JSON.parse(d.lignes)).toEqual(LIGNES)
     workers[0].envoie({ type: "calendrier_verifie", requete: d.requete, regles: [], valeurs: { jours: 3 }, lignes: LIGNES, csv: "c", markdown: "m" })
     expect(await p).toEqual({ ok: true, regles: [], valeurs: { jours: 3 }, lignes: LIGNES, csv: "c", markdown: "m" })
+  })
+
+  it("transmet une revérification sans correction", () => {
+    const { client, workers } = pret()
+    void client.verifierCalendrier("{}", LIGNES, false)
+    expect(derniere(workers[0])).toMatchObject({ corrige: false })
   })
 
   it("une erreur de Python devient ok: false", async () => {

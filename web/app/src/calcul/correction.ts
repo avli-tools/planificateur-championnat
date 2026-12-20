@@ -204,7 +204,8 @@ export function etatCorrection(e: EtatCorrection, a: ActionCorrection): EtatCorr
       return dire(versionNeuve({ ...e, historique: [], choix: null }, e.calcule, e.reference), "Retour au calendrier calculé.")
     case "verification_recue": {
       if (a.version !== e.version || e.verification.type !== "en_cours") return e
-      if (!a.resultat.ok) return { ...e, verification: { type: "echouee", raison: a.resultat.raison } }
+      if (!a.resultat.ok)
+        return dire({ ...e, verification: { type: "echouee", raison: a.resultat.raison } }, `Vérification impossible : ${a.resultat.raison}`)
       const r = a.resultat
       const suivant: EtatCorrection = {
         ...e,

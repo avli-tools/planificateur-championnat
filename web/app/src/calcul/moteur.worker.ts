@@ -52,7 +52,8 @@ onmessage = async ({ data }: MessageEvent<Demande>) => {
     } else if (data.type === "verifier_calendrier") {
       py.globals.set("_page", data.page)
       py.globals.set("_lignes", data.lignes)
-      py.runPython(`_envoyer(web.to_json({"type": "calendrier_verifie", **web.check_schedule(_page, _lignes)}))`)
+      py.globals.set("_corrige", data.corrige)
+      py.runPython(`_envoyer(web.to_json({"type": "calendrier_verifie", **web.check_schedule(_page, _lignes, _corrige)}))`)
     } else {
       py.globals.set("_page", data.page)
       py.globals.set("_duree", data.duree)

@@ -68,7 +68,7 @@ couleur, et toutes les combinaisons restent lisibles :
 | rôle : joue et aide       | moitiés cyan et jaune, lettres JA                          | les deux                  |
 | rôle : deux matchs        | fond cyan, J2                                              | les deux adversaires      |
 | match bonus               | « + » après la lettre                                      | « match bonus »           |
-| indisponible              | bande hachurée gris foncé de 6 px en bas (6:1 sur cyan) ; hachures claires #c9ccd3 sur une case vide | « indisponible » |
+| indisponible              | bande hachurée gris foncé de 6 px en bas (6:1 sur cyan) ; hachures #858b97 sur une case vide (3,4:1 sur blanc) | « indisponible » |
 | doit jouer                | coin noir en haut à droite                                 | « doit jouer ce jour-là » |
 | match ou aide fixé        | cadenas noir en bas à gauche                               | « fixé »                  |
 | règle cassée              | « ! » et bordure noire en tirets, distincte du focus plein | renvoi vers la règle      |
@@ -120,9 +120,9 @@ couleur, et toutes les combinaisons restent lisibles :
   du direct au résultat : pas de centaines de cases animées d'un coup. Le
   fondu accompagne l'apparition ; une case qui se vide change sans
   transition.
-- Un bouton « Figer la grille » / « Reprendre le direct », dont l'état est
-  visible, arrête les rafraîchissements (WCAG 2.2.2). Figée, la grille dit
-  « Figée à 14 h 32 ; le calcul continue ».
+- Un bouton bascule « Figer la grille » (`aria-pressed`, libellé fixe) arrête
+  les rafraîchissements (WCAG 2.2.2). Figée, la grille dit « Figée à 14 h 32 ;
+  le calcul continue ».
 - Pas d'annonce aux lecteurs d'écran à chaque rafraîchissement. Une ligne
   visible, hors zone vivante, dit « Meilleur calendrier trouvé, affiché à
   14 h 32 ». L'heure vient d'un nouveau formateur `heureLisible` (« 14 h 32 »),

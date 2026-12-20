@@ -361,9 +361,11 @@ def _fixtures_from_lines(season: Season, index: Index, lines: Any) -> list:
     return sorted(fixtures, key=lambda f: order.get(f.date, len(order)))  # stable
 
 
-def check_schedule(page_json: str, lines_json: str) -> dict:
-    """Check a schedule corrected by hand (ADR 004, section 6). Never raises: a page or
-    lines this season cannot read give ``{"erreur": ...}``."""
+def check_schedule(page_json: str, lines_json: str, corrected: bool = True) -> dict:
+    """Check a schedule corrected by hand, or the computed one again on a changed season
+    (``corrected`` false: the Markdown does not say "corrected by hand"). ADR 004,
+    section 6. Never raises: a page or lines this season cannot read give
+    ``{"erreur": ...}``."""
     try:
         page = json.loads(page_json)
         season, index = season_from_page(page)
@@ -389,7 +391,7 @@ def check_schedule(page_json: str, lines_json: str) -> dict:
         "lignes": _lines(season, index, fixtures),
         "csv": export.csv_text(season, fixtures, provisional=bool(found)),
         "markdown": export.markdown(
-            season, fixtures, validateur.summarize(season, fixtures), messages, corrected=True
+            season, fixtures, validateur.summarize(season, fixtures), messages, corrected=corrected
         ),
     }
 

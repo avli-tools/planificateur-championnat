@@ -47,7 +47,7 @@ export type Demande =
   | { type: "check"; requete: number; page: string }
   | { type: "paires"; requete: number; texte: string }
   | { type: "run"; requete: number; page: string; duree: string }
-  | { type: "verifier_calendrier"; requete: number; page: string; lignes: string } // lignes en JSON
+  | { type: "verifier_calendrier"; requete: number; page: string; lignes: string; corrige: boolean } // lignes en JSON
 
 // Vérification d'un calendrier corrigé à la main (ADR 004, section 6).
 export type RegleSituee = { message: string; equipes: string[]; dates: string[] }

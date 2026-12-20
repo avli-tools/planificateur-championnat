@@ -285,6 +285,11 @@ def test_a_valid_schedule_breaks_no_rule():
     assert all(line["bonus"] is False for line in answer["lignes"])
 
 
+def test_a_schedule_checked_again_without_correction_is_not_marked_corrected():
+    answer = web.check_schedule(as_json(page()), json.dumps(LINES), False)
+    assert "Corrigé à la main" not in answer["markdown"]
+
+
 def test_the_schedule_of_a_run_breaks_no_rule():
     events = run(page())
     lines = [e for e in events if e["type"] == "calendrier"][-1]["lignes"]

@@ -65,14 +65,15 @@ export class ClientMoteur {
     return p
   }
 
-  /** Vérifie un calendrier corrigé à la main. Toujours une réponse : ok: false si la demande
+  /** Vérifie un calendrier corrigé à la main, ou revérifie le calendrier calculé sur une
+   *  saison modifiée (`corrige` faux : le Markdown ne dit pas « Corrigé à la main »). Toujours une réponse : ok: false si la demande
    *  est remplacée, si le moteur s'arrête ou ne se charge pas, ou si Python échoue. */
-  verifierCalendrier(page: string, lignes: LigneCalendrier[]): Promise<ResultatVerification> {
+  verifierCalendrier(page: string, lignes: LigneCalendrier[], corrige = true): Promise<ResultatVerification> {
     this.charger()
     this.finirCalendrier("Vérification remplacée par une plus récente.")
     const requete = ++this.requete
     const p = new Promise<ResultatVerification>((resoudre) => (this.calendrier = { requete, resoudre }))
-    this.worker!.postMessage({ type: "verifier_calendrier", requete, page, lignes: JSON.stringify(lignes) })
+    this.worker!.postMessage({ type: "verifier_calendrier", requete, page, lignes: JSON.stringify(lignes), corrige })
     return p
   }
 
