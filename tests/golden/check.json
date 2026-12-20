@@ -1,0 +1,71 @@
+{
+  "structure": [
+    "01/09/2025 : équipe inconnue « Z ».",
+    "02/09/2025 : cette date ne fait pas partie de la saison.",
+    "02/09/2025 : C joue contre elle-même.",
+    "02/09/2025 : C aide et joue le même soir.",
+    "B joue 1 match(s) au lieu de 2.",
+    "C joue 3 match(s) au lieu de 2.",
+    "C aide 2 fois au lieu de 1.",
+    "C joue 3 matchs en moins de 31 jours : 02/09/2025, 08/09/2025, 22/09/2025."
+  ],
+  "capacite_et_comptes": [
+    "08/09/2025 : pas d'équipe aide.",
+    "22/09/2025 : 2 match(s) au lieu de 1.",
+    "22/09/2025 : B joue 2 matchs.",
+    "29/09/2025 : 0 match(s) au lieu de 1.",
+    "A et B se rencontrent 2 fois.",
+    "A joue 3 match(s) au lieu de 2.",
+    "A aide 0 fois au lieu de 1.",
+    "A joue 3 matchs en moins de 31 jours : 01/09/2025, 15/09/2025, 22/09/2025.",
+    "C aide 0 fois au lieu de 1.",
+    "D joue 1 match(s) au lieu de 2.",
+    "E joue 1 match(s) au lieu de 2."
+  ],
+  "reserve": [
+    "06/10/2025 : 2 matchs pour 1 place(s).",
+    "B joue 3 matchs au lieu de 2 : seule une équipe de « bonus » peut jouer un match de plus.",
+    "C joue 3 matchs au lieu de 2 : seule une équipe de « bonus » peut jouer un match de plus.",
+    "D joue 3 matchs au lieu de 2 : seule une équipe de « bonus » peut jouer un match de plus."
+  ],
+  "sans_aide": [
+    "01/09/2025 : équipe inconnue « E ».",
+    "01/09/2025 : équipe aide « E » alors que la ligue n'en a pas (« aides_par_equipe: 0 »)."
+  ],
+  "deux_fois": [
+    "01/09/2025 : A joue 2 matchs.",
+    "A joue 1 match(s) au lieu de 2."
+  ],
+  "aides_multiples": [
+    "01/09/2025 : plusieurs équipes aides.",
+    "01/09/2025 : A aide et joue le même soir.",
+    "A aide 2 fois au lieu de 0 ou 1."
+  ],
+  "lieux_et_paires": [
+    "15/09/2025 (Salle B) : le match A – E n'oppose aucune équipe du lieu (C, D).",
+    "A et B s'affrontent alors que c'est interdit.",
+    "A et C devaient s'affronter."
+  ],
+  "charges_et_contraintes": [
+    "A joue 2 matchs en moins de 15 jours : 01/09/2025, 15/09/2025.",
+    "A a 2 engagements en moins de 8 jours : 01/09/2025, 08/09/2025.",
+    "A a 2 engagements en moins de 8 jours : 08/09/2025, 15/09/2025.",
+    "A est engagée le 08/09/2025 alors qu'elle est indisponible.",
+    "B a 2 engagements en moins de 8 jours : 15/09/2025, 22/09/2025.",
+    "C joue 2 matchs en moins de 15 jours : 08/09/2025, 22/09/2025.",
+    "C a 2 engagements en moins de 8 jours : 22/09/2025, 29/09/2025.",
+    "D a 2 engagements en moins de 8 jours : 22/09/2025, 29/09/2025.",
+    "E joue 2 matchs en moins de 15 jours : 15/09/2025, 29/09/2025.",
+    "E devait jouer le 08/09/2025.",
+    "Le match fixé A – C du 01/09/2025 n'y est pas.",
+    "B devait aider le 08/09/2025."
+  ],
+  "aides_comptees": [
+    "A aide 2 fois au lieu de 1.",
+    "C aide 0 fois au lieu de 1."
+  ],
+  "charge_sans_aide": [
+    "A a 2 engagements en moins de 8 jours : 01/09/2025, 08/09/2025.",
+    "C a 2 engagements en moins de 8 jours : 01/09/2025, 08/09/2025."
+  ]
+}

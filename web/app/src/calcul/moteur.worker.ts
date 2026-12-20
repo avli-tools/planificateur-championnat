@@ -49,6 +49,10 @@ onmessage = async ({ data }: MessageEvent<Demande>) => {
     } else if (data.type === "paires") {
       py.globals.set("_texte", data.texte)
       py.runPython(`_envoyer(web.to_json({"type": "paires", **web.previous_pairs(_texte)}))`)
+    } else if (data.type === "verifier_calendrier") {
+      py.globals.set("_page", data.page)
+      py.globals.set("_lignes", data.lignes)
+      py.runPython(`_envoyer(web.to_json({"type": "calendrier_verifie", **web.check_schedule(_page, _lignes)}))`)
     } else {
       py.globals.set("_page", data.page)
       py.globals.set("_duree", data.duree)

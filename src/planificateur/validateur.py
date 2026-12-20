@@ -108,9 +108,31 @@ def bonus_matches(season: Season, fixtures: list[Fixture]) -> dict[str, Fixture]
     return result
 
 
+@dataclass(frozen=True)
+class Violation:
+    """A broken rule: its French message, and the teams and dates it concerns.
+
+    ``teams`` may name a team unknown to the season (the message reports it);
+    ``teams`` or ``dates`` is empty when the rule is about the whole season.
+    """
+
+    message: str
+    teams: tuple[str, ...] = ()
+    dates: tuple[dt.date, ...] = ()
+
+
 def check(season: Season, fixtures: list[Fixture]) -> list[str]:
     """Return every rule broken by ``fixtures``, as French messages (empty if valid)."""
-    problems: list[str] = []
+    return [v.message for v in violations(season, fixtures)]
+
+
+def violations(season: Season, fixtures: list[Fixture]) -> list[Violation]:
+    """Every rule broken by ``fixtures``, located (ADR 004), in the order of ``check``."""
+    problems: list[Violation] = []
+
+    def add(message: str, teams=(), dates=()) -> None:
+        problems.append(Violation(message, tuple(teams), tuple(dates)))
+
     known = set(season.teams)
     by_date: dict[dt.date, list[Fixture]] = defaultdict(list)
     m = season.matches_per_team
@@ -119,13 +141,13 @@ def check(season: Season, fixtures: list[Fixture]) -> list[str]:
         when = format_date(f.date)
         for name in (f.team1, f.team2, f.helper):
             if name is not None and name not in known:
-                problems.append(f"{when} : équipe inconnue « {name} ».")
+                add(f"{when} : équipe inconnue « {name} ».", [name], [f.date])
         if f.date not in season.dates:
-            problems.append(f"{when} : cette date ne fait pas partie de la saison.")
+            add(f"{when} : cette date ne fait pas partie de la saison.", [], [f.date])
         if f.team1 == f.team2:
-            problems.append(f"{when} : {f.team1} joue contre elle-même.")
+            add(f"{when} : {f.team1} joue contre elle-même.", [f.team1], [f.date])
         if f.helper is not None and f.helper in (f.team1, f.team2):
-            problems.append(f"{when} : {f.helper} aide et joue le même soir.")
+            add(f"{when} : {f.helper} aide et joue le même soir.", [f.helper], [f.date])
         by_date[f.date].append(f)
 
     # Matches per date, one helper per date, nobody twice on a date.
@@ -134,30 +156,32 @@ def check(season: Season, fixtures: list[Fixture]) -> list[str]:
         capacity = season.matches_on(date)
         if date in season.reserve:
             if len(day) > capacity:
-                problems.append(f"{when} : {len(day)} matchs pour {capacity} place(s).")
+                add(f"{when} : {len(day)} matchs pour {capacity} place(s).", [], [date])
         elif len(day) != capacity:
-            problems.append(f"{when} : {len(day)} match(s) au lieu de {capacity}.")
+            add(f"{when} : {len(day)} match(s) au lieu de {capacity}.", [], [date])
         helpers = {f.helper for f in day}
         if not season.has_helpers:
             if helpers - {None}:
-                names = ", ".join(sorted(helpers - {None}))
-                problems.append(
-                    f"{when} : équipe aide « {names} » alors que la ligue n'en a pas "
-                    "(« aides_par_equipe: 0 »)."
+                names = sorted(helpers - {None})
+                add(
+                    f"{when} : équipe aide « {', '.join(names)} » alors que la ligue n'en a pas "
+                    "(« aides_par_equipe: 0 »).",
+                    names,
+                    [date],
                 )
         elif day and None in helpers:
-            problems.append(f"{when} : pas d'équipe aide.")
+            add(f"{when} : pas d'équipe aide.", [], [date])
         elif len(helpers) > 1:
-            problems.append(f"{when} : plusieurs équipes aides.")
+            add(f"{when} : plusieurs équipes aides.", [], [date])
         players = Counter(team for f in day for team in (f.team1, f.team2))
         for team, count in players.items():
             if count > 1:
-                problems.append(f"{when} : {team} joue {count} matchs.")
+                add(f"{when} : {team} joue {count} matchs.", [team], [date])
         # A helper playing another match of the same date (one in its own match is
         # already reported above).
         for team in sorted((helpers - {None}) & set(players)):
             if any(f.helper == team and team not in (f.team1, f.team2) for f in day):
-                problems.append(f"{when} : {team} aide et joue le même soir.")
+                add(f"{when} : {team} aide et joue le même soir.", [team], [date])
 
     # Every match at a venue with home teams needs one of them.
     home = season.home_teams
@@ -165,23 +189,33 @@ def check(season: Season, fixtures: list[Fixture]) -> list[str]:
         venue = season.venue(f.date)
         exempt = (venue, f.date) in season.home_exempt
         if venue in home and not exempt and not home[venue] & {f.team1, f.team2}:
-            problems.append(
+            add(
                 f"{format_date(f.date)} ({venue}) : le match {f.team1} – {f.team2} "
-                f"n'oppose aucune équipe du lieu ({', '.join(sorted(home[venue]))})."
+                f"n'oppose aucune équipe du lieu ({', '.join(sorted(home[venue]))}).",
+                [f.team1, f.team2],
+                [f.date],
             )
 
     # Pairs meet at most once; forbidden pairs never; required pairs once.
     meetings = Counter(frozenset((f.team1, f.team2)) for f in fixtures)
+
+    def met(pair: frozenset) -> list[dt.date]:
+        return sorted(f.date for f in fixtures if frozenset((f.team1, f.team2)) == pair)
+
     for pair, count in meetings.items():
+        if len(pair) < 2:
+            continue  # a team against itself, already reported above
         a, b = sorted(pair, key=season.teams.index) if pair <= known else sorted(pair)
         if count > 1:
-            problems.append(f"{a} et {b} se rencontrent {count} fois.")
+            add(f"{a} et {b} se rencontrent {count} fois.", [a, b], met(pair))
     for a, b in sorted(season.forbidden_pairs):
         if meetings[frozenset((a, b))]:
-            problems.append(f"{a} et {b} s'affrontent alors que c'est interdit.")
+            add(
+                f"{a} et {b} s'affrontent alors que c'est interdit.", [a, b], met(frozenset((a, b)))
+            )
     for a, b in sorted(season.required_pairs):
         if not meetings[frozenset((a, b))]:
-            problems.append(f"{a} et {b} devaient s'affronter.")
+            add(f"{a} et {b} devaient s'affronter.", [a, b])
 
     summary = summarize(season, fixtures)
     dates_played = len({f.date for f in fixtures})
@@ -191,46 +225,61 @@ def check(season: Season, fixtures: list[Fixture]) -> list[str]:
         allowed = (m, m + 1) if t.team in season.bonus else (m,)
         if count not in allowed:
             if count == m + 1 and season.has_reserve:
-                problems.append(
+                add(
                     f"{t.team} joue {count} matchs au lieu de {m} : seule une équipe de "
-                    "« bonus » peut jouer un match de plus."
+                    "« bonus » peut jouer un match de plus.",
+                    [t.team],
                 )
             else:
-                problems.append(f"{t.team} joue {count} match(s) au lieu de {m}.")
+                add(f"{t.team} joue {count} match(s) au lieu de {m}.", [t.team])
         if season.has_helpers and not low <= len(t.helped) <= high:
             expected = str(low) if low == high else f"{low} ou {high}"
-            problems.append(f"{t.team} aide {len(t.helped)} fois au lieu de {expected}.")
+            add(f"{t.team} aide {len(t.helped)} fois au lieu de {expected}.", [t.team])
         for group in _load_violations(t.matches, season.match_load):
-            problems.append(
+            add(
                 f"{t.team} joue {len(group)} matchs en moins de {season.match_load.days} jours : "
                 + ", ".join(map(format_date, group))
-                + "."
+                + ".",
+                [t.team],
+                group,
             )
         engagements = t.engagements
         if season.engagement_load is not None:
             for group in _load_violations(engagements, season.engagement_load):
-                problems.append(
+                add(
                     f"{t.team} a {len(group)} engagements en moins de "
                     f"{season.engagement_load.days} jours : "
                     + ", ".join(map(format_date, group))
-                    + "."
+                    + ".",
+                    [t.team],
+                    group,
                 )
         for name, date in sorted(season.unavailable):
             if name == t.team and date in engagements:
-                problems.append(
-                    f"{name} est engagée le {format_date(date)} alors qu'elle est indisponible."
+                add(
+                    f"{name} est engagée le {format_date(date)} alors qu'elle est indisponible.",
+                    [name],
+                    [date],
                 )
         for name, date in sorted(season.forced):
             if name == t.team and date not in t.matches:
-                problems.append(f"{name} devait jouer le {format_date(date)}.")
+                add(f"{name} devait jouer le {format_date(date)}.", [name], [date])
 
     for fixed in season.fixed_matches:
         a, b = fixed.teams
         day = by_date.get(fixed.date, [])
         if not any({f.team1, f.team2} == {a, b} for f in day):
-            problems.append(f"Le match fixé {a} – {b} du {format_date(fixed.date)} n'y est pas.")
+            add(
+                f"Le match fixé {a} – {b} du {format_date(fixed.date)} n'y est pas.",
+                [a, b],
+                [fixed.date],
+            )
         if fixed.helper and not any(f.helper == fixed.helper for f in day):
-            problems.append(f"{fixed.helper} devait aider le {format_date(fixed.date)}.")
+            add(
+                f"{fixed.helper} devait aider le {format_date(fixed.date)}.",
+                [fixed.helper],
+                [fixed.date],
+            )
 
     return problems
 

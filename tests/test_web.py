@@ -257,3 +257,100 @@ def test_an_error_is_shown_in_its_tab(tab):
 def test_an_unknown_id_is_a_bug_of_the_page():
     with pytest.raises(web.PageError):
         web.check(as_json(page(interdites=[["e-a", "e-inconnue"]])))
+
+
+# --- check_schedule (ADR 004) ---------------------------------------------------------
+
+# VALID of test_validateur, with the ids of tests/pages/base.json.
+LINES = [
+    {"date": "d-1", "texte": "01/09/2025", "equipe1": "e-a", "equipe2": "e-b", "aide": "e-e"},
+    {"date": "d-2", "texte": "08/09/2025", "equipe1": "e-c", "equipe2": "e-d", "aide": "e-a"},
+    {"date": "d-3", "texte": "15/09/2025", "equipe1": "e-a", "equipe2": "e-e", "aide": "e-b"},
+    {"date": "d-4", "texte": "22/09/2025", "equipe1": "e-b", "equipe2": "e-c", "aide": "e-d"},
+    {"date": "d-5", "texte": "29/09/2025", "equipe1": "e-d", "equipe2": "e-e", "aide": "e-c"},
+]
+
+
+def check_schedule(lines, data=None) -> dict:
+    return web.check_schedule(as_json(data or page()), json.dumps(lines))
+
+
+def test_a_valid_schedule_breaks_no_rule():
+    answer = check_schedule(LINES)
+    assert answer["regles"] == []
+    assert set(answer["valeurs"]) == set(active(web.season_from_page(page())[0]))
+    assert answer["csv"].startswith("Date;Lieu;")
+    assert "Corrigé à la main" in answer["markdown"]
+    assert [line["date"] for line in answer["lignes"]] == ["d-1", "d-2", "d-3", "d-4", "d-5"]
+    assert all(line["bonus"] is False for line in answer["lignes"])
+
+
+def test_the_schedule_of_a_run_breaks_no_rule():
+    events = run(page())
+    lines = [e for e in events if e["type"] == "calendrier"][-1]["lignes"]
+    assert check_schedule(lines)["regles"] == []
+
+
+def test_broken_rules_come_with_page_ids():
+    swapped = copy.deepcopy(LINES)
+    swapped[0]["aide"] = "e-a"  # A helps and plays on 01/09
+    answer = check_schedule(swapped)
+    rule = next(r for r in answer["regles"] if "aide et joue" in r["message"])
+    assert rule == {
+        "message": "01/09/2025 : A aide et joue le même soir.",
+        "equipes": ["e-a"],
+        "dates": ["d-1"],
+    }
+    whole = next(r for r in answer["regles"] if r["message"].startswith("A aide 2 fois"))
+    assert whole["equipes"] == ["e-a"] and whole["dates"] == []
+    assert answer["csv"].startswith("CALENDRIER PROVISOIRE")
+    assert "> - 01/09/2025 : A aide et joue le même soir." in answer["markdown"]
+
+
+def test_a_provisional_csv_reads_back_as_a_previous_season():
+    swapped = copy.deepcopy(LINES)
+    swapped[0]["aide"] = "e-a"
+    answer = check_schedule(swapped)
+    pairs = web.previous_pairs("\ufeff" + answer["csv"])
+    assert pairs["erreur"] is None and len(pairs["paires"]) == 5
+
+
+def test_lines_are_sorted_by_day_then_kept_in_order():
+    shuffled = [LINES[3], LINES[0], LINES[4], LINES[1], LINES[2]]
+    data = page()
+    data["dates"] = list(reversed(data["dates"]))  # the page's order does not count
+    answer = check_schedule(shuffled, data)
+    assert [line["date"] for line in answer["lignes"]] == ["d-1", "d-2", "d-3", "d-4", "d-5"]
+
+
+def test_bonus_is_computed_again():
+    data = page(
+        dates=[
+            *page()["dates"],
+            {"id": "d-6", "texte": "06/10/2025", "lieu": "Cazard", "matchs": 1, "reserve": True},
+        ]
+    )
+    for team in data["equipes"]:
+        team["bonus"] = team["id"] in ("e-a", "e-c")
+    data["chargeMatchs"] = {"maximum": 3, "jours": 31}
+    lines = [
+        *LINES,
+        {"date": "d-6", "texte": "06/10/2025", "equipe1": "e-a", "equipe2": "e-c", "aide": "e-e"},
+    ]
+    answer = check_schedule(lines, data)
+    assert answer["regles"] == []
+    assert [line["bonus"] for line in answer["lignes"]] == [False] * 5 + [True]
+
+
+@pytest.mark.parametrize(
+    ("lines", "data"),
+    [
+        ([{**LINES[0], "equipe1": "e-zz"}, *LINES[1:]], None),
+        ([{**LINES[0], "date": "d-99"}, *LINES[1:]], None),
+        (LINES, page(matchsParEquipe=0)),
+        ("pas une liste", None),
+    ],
+)
+def test_check_schedule_never_raises(lines, data):
+    answer = check_schedule(lines, data)
+    assert set(answer) == {"erreur"} and answer["erreur"]

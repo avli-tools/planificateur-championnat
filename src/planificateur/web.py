@@ -16,6 +16,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from planificateur import config, diagnostic, export, objectifs, validateur
+from planificateur.calendrier import Fixture
 from planificateur.config import ConfigError, Season, format_date
 from planificateur.resolution import Options, Stage, solve
 
@@ -336,6 +337,61 @@ def run(page_json: str, send: Send, seconds: float | None = None) -> None:
         statut=result.status if result.found else "inconnu",
         etapes=[_stage(s) for s in result.stages],
     )
+
+
+# --- check_schedule -------------------------------------------------------------------
+
+
+def _fixtures_from_lines(season: Season, index: Index, lines: Any) -> list:
+    """Fixtures from the page's lines (ids), sorted by day then kept in order."""
+    team = {page_id: name for name, page_id in index.team.items()}
+    day = {page_id: date for date, page_id in index.date.items()}
+    if not isinstance(lines, list):
+        raise PageError("lignes : liste attendue")
+    fixtures = []
+    for line in lines:
+        try:
+            date = day[line["date"]]
+            first, second = team[line["equipe1"]], team[line["equipe2"]]
+            helper = team[line["aide"]] if line.get("aide") else None
+        except (KeyError, TypeError) as exc:
+            raise PageError(f"ligne inconnue de la page : {exc!r}") from exc
+        fixtures.append(Fixture(date, first, second, helper))
+    order = {d: i for i, d in enumerate(sorted(season.dates))}
+    return sorted(fixtures, key=lambda f: order.get(f.date, len(order)))  # stable
+
+
+def check_schedule(page_json: str, lines_json: str) -> dict:
+    """Check a schedule corrected by hand (ADR 004, section 6). Never raises: a page or
+    lines this season cannot read give ``{"erreur": ...}``."""
+    try:
+        page = json.loads(page_json)
+        season, index = season_from_page(page)
+        fixtures = _fixtures_from_lines(season, index, json.loads(lines_json))
+    except ConfigError as error:
+        return {"erreur": "La saison a des erreurs : " + " ".join(error.errors)}
+    except (PageError, ValueError, KeyError, TypeError) as exc:
+        return {"erreur": f"Calendrier illisible pour cette saison : {exc}"}
+
+    found = validateur.violations(season, fixtures)
+    names = objectifs.active(season)
+    messages = [v.message for v in found]
+    return {
+        "regles": [
+            {
+                "message": v.message,
+                "equipes": [index.team[t] for t in v.teams if t in index.team],
+                "dates": [index.date[d] for d in v.dates if d in index.date],
+            }
+            for v in found
+        ],
+        "valeurs": {k: v for k, v in validateur.score(season, fixtures).items() if k in names},
+        "lignes": _lines(season, index, fixtures),
+        "csv": export.csv_text(season, fixtures, provisional=bool(found)),
+        "markdown": export.markdown(
+            season, fixtures, validateur.summarize(season, fixtures), messages, corrected=True
+        ),
+    }
 
 
 def seconds_per_objective_for(page: dict, objectives: int) -> int:

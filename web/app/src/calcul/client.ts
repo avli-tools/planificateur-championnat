@@ -3,7 +3,7 @@
 // calcul au lancement, puis est terminé (la mémoire WebAssembly ne se rend jamais).
 // Le suivant n'est créé qu'à la demande suivante : un échec de son chargement ne
 // peut pas effacer le calendrier affiché.
-import type { Demande, Evenement, Verification } from "./evenements"
+import type { CalendrierVerifie, Demande, Evenement, LigneCalendrier, ResultatVerification, Verification } from "./evenements"
 
 export type WorkerLike = {
   postMessage(message: Demande): void
@@ -23,6 +23,8 @@ export class ClientMoteur {
   private calcul: number | null = null
   private verification: Attente<Verification> | null = null
   private paires: Attente<Paires> | null = null
+  // Jamais null : un échec se dit avec ok: false (ADR 004, section 6).
+  private calendrier: { requete: number; resoudre: (r: ResultatVerification) => void } | null = null
 
   private creer: () => WorkerLike
   private ecouter: (e: Evenement) => void
@@ -63,6 +65,22 @@ export class ClientMoteur {
     return p
   }
 
+  /** Vérifie un calendrier corrigé à la main. Toujours une réponse : ok: false si la demande
+   *  est remplacée, si le moteur s'arrête ou ne se charge pas, ou si Python échoue. */
+  verifierCalendrier(page: string, lignes: LigneCalendrier[]): Promise<ResultatVerification> {
+    this.charger()
+    this.finirCalendrier("Vérification remplacée par une plus récente.")
+    const requete = ++this.requete
+    const p = new Promise<ResultatVerification>((resoudre) => (this.calendrier = { requete, resoudre }))
+    this.worker!.postMessage({ type: "verifier_calendrier", requete, page, lignes: JSON.stringify(lignes) })
+    return p
+  }
+
+  private finirCalendrier(raison: string): void {
+    this.calendrier?.resoudre({ ok: false, raison })
+    this.calendrier = null
+  }
+
   /** Lance un calcul ; renvoie le numéro de la demande, que portent ses événements. */
   lancer(page: string, duree: string): number {
     this.charger()
@@ -79,6 +97,7 @@ export class ClientMoteur {
 
   /** Termine le worker sans le remplacer : la page quitte l'écran du calcul. */
   fermer(): void {
+    this.finirCalendrier("Le moteur de calcul a été arrêté.")
     this.calcul = null
     this.worker?.terminate()
     this.worker = null
@@ -100,6 +119,22 @@ export class ClientMoteur {
       this.verification = null
       return
     }
+    if (this.calendrier?.requete === r && (m as { type: string }).type === "calendrier_verifie") {
+      const v = m as unknown as CalendrierVerifie
+      this.calendrier.resoudre(
+        v.erreur !== undefined
+          ? { ok: false, raison: v.erreur }
+          : { ok: true, regles: v.regles ?? [], valeurs: v.valeurs ?? {}, lignes: v.lignes ?? [], csv: v.csv ?? "", markdown: v.markdown ?? "" },
+      )
+      this.calendrier = null
+      return
+    }
+    // Une vérification périmée : jamais transmise comme un événement du calcul.
+    if ((m as { type: string }).type === "calendrier_verifie") return
+    if (this.calendrier?.requete === r && m.type === "panne") {
+      // Python a levé pendant la vérification : le worker reste utilisable.
+      return this.finirCalendrier(m.message)
+    }
     if (this.paires?.requete === r && (m as { type: string }).type === "paires") {
       this.paires.resoudre(m as unknown as Paires)
       this.paires = null
@@ -120,6 +155,7 @@ export class ClientMoteur {
 
   /** Le moteur ne se charge pas : pas de nouvel essai automatique, la page propose de recharger. */
   private echecChargement(message: string): void {
+    this.finirCalendrier(message)
     this.fermer()
     this.ecouter({ type: "panne", requete: 0, phase: "calcul", message })
   }
@@ -127,6 +163,7 @@ export class ClientMoteur {
   private panne(w: WorkerLike, message: string): void {
     if (w !== this.worker) return
     if (!this.charge) return this.echecChargement(message)
+    this.finirCalendrier(message)
     const requete = this.calcul
     this.calcul = null
     this.fermer()

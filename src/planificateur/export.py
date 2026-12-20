@@ -47,9 +47,23 @@ def markdown(
     fixtures: list[Fixture],
     summary: Summary,
     warnings: list[str] | None = None,
+    corrected: bool = False,
 ) -> str:
+    """``corrected``: a schedule corrected by hand in the page (ADR 004); ``warnings``
+    are then the rules it breaks, and it is not called provisional."""
     lines = [f"{MARKDOWN_TITLE}{season.name}", ""]
-    if warnings:
+    if corrected:
+        state = (
+            "il ne respecte pas toutes les contraintes."
+            if warnings
+            else "toutes les règles obligatoires sont respectées."
+        )
+        lines.append(f"> **Corrigé à la main** : {state}")
+        if warnings:
+            lines.append(">")
+            lines += [f"> - {w}" for w in warnings]
+        lines.append("")
+    elif warnings:
         lines += [
             "> **Attention, calendrier provisoire** : il ne respecte pas toutes les contraintes.",
             ">",

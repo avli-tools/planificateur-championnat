@@ -24,6 +24,19 @@ def test_markdown_warnings():
     assert "> - Ignoré : X." in text
 
 
+def test_markdown_of_a_schedule_corrected_by_hand():
+    season = make_season()
+    summary = summarize(season, VALID)
+    text = export.markdown(season, VALID, summary, corrected=True)
+    assert text.startswith("# Calendrier — Test")
+    assert "> **Corrigé à la main** : toutes les règles obligatoires sont respectées." in text
+    assert "provisoire" not in text
+    text = export.markdown(season, VALID, summary, ["A joue 3 matchs."], corrected=True)
+    assert "> **Corrigé à la main** : il ne respecte pas toutes les contraintes." in text
+    assert "> - A joue 3 matchs." in text
+    assert "provisoire" not in text
+
+
 def test_csv():
     season = make_season(lieux={"dates": {"08/09/2025": "Salle B"}})
     lines = export.csv_text(season, VALID).splitlines()
