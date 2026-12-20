@@ -153,6 +153,28 @@ export function casesCalendrier(
   return cases
 }
 
+export type Ecarts = { matchs: number | null; mobilisations: number | null }
+
+/** Le plus petit écart, en jours, entre deux soirs où l'équipe joue, et entre deux soirs
+ *  où elle joue ou aide. Lu sur les cases : un soir à deux matchs (J2) ou où l'on joue et
+ *  aide (JA) compte une fois, et l'aide n'existe que là où la grille la montre. */
+export function ecartsMinimaux(s: Saison, cases: Map<string, CaseCalendrier>): Map<string, Ecarts> {
+  const plusPetit = (jours: number[]) => {
+    const t = [...new Set(jours.filter(Number.isFinite))].sort((a, b) => a - b)
+    const ecarts = t.slice(1).map((x, k) => Math.round((x - t[k]) / 86_400_000))
+    return ecarts.length ? Math.min(...ecarts) : null
+  }
+  const resultat = new Map<string, Ecarts>()
+  for (const e of s.equipes) {
+    const c = s.dates.map((d) => cases.get(`${e.id}|${d.id}`)).filter((x) => x !== undefined)
+    resultat.set(e.id, {
+      matchs: plusPetit(c.filter((x) => x.matchs.length).map((x) => jour(s, x.date))),
+      mobilisations: plusPetit(c.filter((x) => x.matchs.length || x.aide).map((x) => jour(s, x.date))),
+    })
+  }
+  return resultat
+}
+
 /** L'étiquette lue par les lecteurs d'écran, toujours dans le même ordre. */
 export function etiquetteCase(s: Saison, c: CaseCalendrier, choisie: boolean): string {
   const nom = (id: string) => s.equipes.find((e) => e.id === id)?.nom ?? id

@@ -9,6 +9,7 @@ import {
   doitAfficher,
   echanger,
   echangerAides,
+  ecartsMinimaux,
   equipesDe,
   etiquetteCase,
   heureLisible,
@@ -124,6 +125,45 @@ describe("corrections", () => {
   it("un match à trois équipes se déplace en entier", () => {
     const p: Planning = { matchs: [{ date: "d1", equipes: ["eA", "eB", "eC"] }], aides: {} }
     expect(deplacer(p, cleMatch(p.matchs[0]), "d2").matchs).toEqual([{ date: "d2", equipes: ["eA", "eB", "eC"] }])
+  })
+})
+
+describe("ecartsMinimaux", () => {
+  // d1 03/12, d2 10/12, d3 17/12 : sept jours entre deux dates voisines.
+  const ecarts = (s: Saison, p: Planning) => ecartsMinimaux(s, casesCalendrier(s, p, []))
+
+  it("compte les jours entre deux soirs joués, et entre deux soirs joués ou aidés", () => {
+    const p: Planning = {
+      matchs: [{ date: "d1", equipes: ["eA", "eB"] }, { date: "d3", equipes: ["eA", "eC"] }, { date: "d2", equipes: ["eC", "eD"] }],
+      aides: { d2: "eA" },
+    }
+    const e = ecarts(saison(), p)
+    expect(e.get("eA")).toEqual({ matchs: 14, mobilisations: 7 })
+    expect(e.get("eC")).toEqual({ matchs: 7, mobilisations: 7 })
+    expect(e.get("eB")).toEqual({ matchs: null, mobilisations: null })
+  })
+
+  it("compte des soirs : deux matchs le même soir (J2) ou jouer et aider (JA) ne font pas 0 jour", () => {
+    const p: Planning = {
+      matchs: [{ date: "d1", equipes: ["eA", "eB"] }, { date: "d1", equipes: ["eA", "eC"] }, { date: "d3", equipes: ["eA", "eD"] }],
+      aides: { d1: "eB" },
+    }
+    const e = ecarts(saison(), p)
+    expect(e.get("eA")).toEqual({ matchs: 14, mobilisations: 14 })
+    expect(e.get("eB")).toEqual({ matchs: null, mobilisations: null })
+  })
+
+  it("suit l'ordre du calendrier, pas l'ordre des dates dans la saison", () => {
+    const s = saison()
+    s.dates = [s.dates[2], s.dates[0], s.dates[1]]
+    const p: Planning = { matchs: [{ date: "d3", equipes: ["eA", "eB"] }, { date: "d1", equipes: ["eA", "eC"] }], aides: {} }
+    expect(ecarts(s, p).get("eA")?.matchs).toBe(14)
+  })
+
+  it("dans une ligue sans aide, l'écart des mobilisations est celui des matchs", () => {
+    // A joue le 3/12 et aide le 10/12 : l'aide ne compte que si la ligue en a.
+    expect(ecarts(saison(), P()).get("eA")).toEqual({ matchs: null, mobilisations: 7 })
+    expect(ecarts({ ...saison(), avecAide: false }, P()).get("eA")).toEqual({ matchs: null, mobilisations: null })
   })
 })
 

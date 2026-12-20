@@ -3,9 +3,9 @@ import type { ReactNode } from "react"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import type { EtapeVue, Statut } from "@/calcul/etat"
 import type { LigneCalendrier } from "@/calcul/evenements"
-import { equipesDe } from "@/calcul/grille"
+import { casesCalendrier, ecartsMinimaux, equipesDe, planningDe } from "@/calcul/grille"
 import { valeurLisible } from "@/calcul/garde"
-import { OBJECTIFS, aideEffective, equipesParMatch, jourSemaine, lireDate, type Saison } from "@/lib/saison"
+import { OBJECTIFS, aideEffective, equipesParMatch, jourSemaine, type Saison } from "@/lib/saison"
 import { Section } from "./commun"
 
 const STATUT: Record<Statut, string> = {
@@ -82,7 +82,10 @@ export function Calendrier({ saison: s, lignes, titre, choixAide }: {
 }
 
 export function ParEquipe({ saison: s, lignes }: { saison: Saison; lignes: LigneCalendrier[] }) {
-  const jours = (a: string, b: string) => Math.round((+lireDate(b)! - +lireDate(a)!) / 86400000)
+  const avecAide = aideEffective(s)
+  // Les mêmes écarts que la grille : des soirs distincts, lus sur les mêmes cases.
+  const ecarts = ecartsMinimaux(s, casesCalendrier(s, planningDe(lignes), []))
+  const jours = (v: number | null | undefined) => (v == null ? "–" : `${v} ${v > 1 ? "jours" : "jour"}`)
   return (
     <Section titre="Par équipe">
       <div className="overflow-x-auto">
@@ -91,21 +94,22 @@ export function ParEquipe({ saison: s, lignes }: { saison: Saison; lignes: Ligne
             <TableRow>
               <TableHead>Équipe</TableHead>
               <TableHead>Matchs</TableHead>
-              {aideEffective(s) && <TableHead>Aides</TableHead>}
+              {avecAide && <TableHead>Aides</TableHead>}
               <TableHead>Plus petit écart entre deux matchs</TableHead>
+              {avecAide && <TableHead>Plus petit écart entre deux mobilisations (jeu ou aide)</TableHead>}
             </TableRow>
           </TableHeader>
           <TableBody>
             {s.equipes.map((e) => {
               const matchs = lignes.filter((l) => equipesDe(l).includes(e.id)).map((l) => l.texte)
-              const ecarts = matchs.slice(1).map((d, k) => jours(matchs[k], d))
               const aides = new Set(lignes.filter((l) => l.aide === e.id).map((l) => l.date)).size
               return (
                 <TableRow key={e.id}>
                   <TableCell>{e.nom}</TableCell>
                   <TableCell>{matchs.join(", ")}</TableCell>
-                  {aideEffective(s) && <TableCell>{aides}</TableCell>}
-                  <TableCell>{ecarts.length ? `${Math.min(...ecarts)} jours` : "–"}</TableCell>
+                  {avecAide && <TableCell>{aides}</TableCell>}
+                  <TableCell>{jours(ecarts.get(e.id)?.matchs)}</TableCell>
+                  {avecAide && <TableCell>{jours(ecarts.get(e.id)?.mobilisations)}</TableCell>}
                 </TableRow>
               )
             })}

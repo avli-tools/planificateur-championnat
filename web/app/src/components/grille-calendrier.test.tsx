@@ -48,6 +48,35 @@ describe("GrilleCalendrier", () => {
     )
   })
 
+  it("ajoute à droite le plus petit écart entre deux matchs et entre deux mobilisations", () => {
+    monte()
+    const grille = screen.getByRole("grid")
+    expect(grille.getAttribute("aria-colcount")).toBe("5")
+    expect(screen.getByRole("columnheader", { name: "Plus petit écart entre deux matchs" })).toBeTruthy()
+    expect(screen.getByRole("columnheader", { name: "Plus petit écart entre deux mobilisations (jeu ou aide)" })).toBeTruthy()
+    // C aide le 3/12 et joue le 10/12 : un seul match, deux mobilisations à sept jours.
+    const ligneC = screen.getByRole("rowheader", { name: "C" }).closest("tr")!
+    const cellules = ligneC.querySelectorAll("[role=gridcell]")
+    expect(cellules[2].textContent).toBe("–moins de deux soirs")
+    expect(cellules[3].textContent).toBe("7 jours")
+  })
+
+  it("les flèches atteignent les colonnes d'écart, en lecture comme en correction", async () => {
+    const u = userEvent.setup()
+    monte({ mode: "lecture" })
+    caseDe("C", "03/12/2026").focus()
+    await u.keyboard("{End}")
+    expect(document.activeElement?.textContent).toBe("7 jours")
+    await u.keyboard("{ArrowLeft}{ArrowLeft}")
+    expect(document.activeElement).toBe(caseDe("C", "10/12/2026"))
+  })
+
+  it("sans aide, une seule colonne d'écart", () => {
+    monte({ saison: { ...saison(), avecAide: false } })
+    expect(screen.getByRole("grid").getAttribute("aria-colcount")).toBe("4")
+    expect(screen.queryByRole("columnheader", { name: /mobilisations/ })).toBeNull()
+  })
+
   it("une légende explique les lettres, sans l'aide pour une ligue sans aide", () => {
     monte()
     expect(screen.getByText(/joue \(J\)/)).toBeTruthy()

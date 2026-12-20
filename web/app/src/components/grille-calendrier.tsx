@@ -2,8 +2,8 @@
 // date. Le bouton de chaque case garde une clé stable (le focus ne se perd jamais) ;
 // seul son contenu, qui porte le fond et les lettres, est remonté et fond quand il change.
 import { Lock } from "lucide-react"
-import { memo, useEffect, useState } from "react"
-import { etiquetteCase, type CaseCalendrier, type RegleSituee } from "@/calcul/grille"
+import { memo, useEffect, useMemo, useState } from "react"
+import { ecartsMinimaux, etiquetteCase, type CaseCalendrier, type RegleSituee } from "@/calcul/grille"
 import { aideEffective, jourSemaine, type Saison } from "@/lib/saison"
 import { CASE_VISIBLE, useGrilleClavier } from "./grille-clavier"
 
@@ -26,6 +26,10 @@ const FOND: Record<CaseCalendrier["lettres"], string> = {
   J2: "bg-avli-cyan",
   A: "bg-avli-jaune",
   JA: "bg-[linear-gradient(90deg,var(--color-avli-cyan)_50%,var(--color-avli-jaune)_50%)]",
+}
+const ENTETE_ECART = {
+  matchs: "Plus petit écart entre deux matchs",
+  mobilisations: "Plus petit écart entre deux mobilisations (jeu ou aide)",
 }
 const HACHURES_FONCEES = "bg-[repeating-linear-gradient(45deg,var(--color-avli-gris)_0_3px,transparent_3px_6px)]"
 // 3,4:1 sur blanc : au-dessus des 3:1 de WCAG 1.4.11 pour une case vide indisponible.
@@ -88,7 +92,16 @@ function Contenu({ c, choisie, fondu }: { c: CaseCalendrier; choisie: boolean; f
 function Grille({
   saison: s, cases, regles, mode, choisies, fondu, onActiver, onEchap, idRegle, exposerAller,
 }: GrilleCalendrierProps) {
-  const { ref, aller, proprietes } = useGrilleClavier<HTMLTableElement>(s.equipes.length, s.dates.length)
+  // À droite des dates, le plus petit écart entre deux matchs, et entre deux mobilisations
+  // (jeu ou aide) dans une ligue avec aide. Ces cases sont dans la grille clavier.
+  const colonnesEcart = aideEffective(s)
+    ? (["matchs", "mobilisations"] as const)
+    : (["matchs"] as const)
+  const ecarts = useMemo(() => ecartsMinimaux(s, cases), [s, cases])
+  const { ref, aller, proprietes } = useGrilleClavier<HTMLTableElement>(
+    s.equipes.length,
+    s.dates.length + colonnesEcart.length,
+  )
   useEffect(() => {
     exposerAller?.(aller)
   })
@@ -106,7 +119,8 @@ function Grille({
       <div className="overflow-x-auto rounded-lg border border-border md:max-h-[36rem] md:overflow-auto">
         <p id="calendrier-mode-emploi" className="sr-only">
           Une ligne par équipe, une colonne par date. Les flèches déplacent d'une case, Début et Fin vont au bout de la
-          ligne, Page précédente et Page suivante au bout de la colonne.
+          ligne, Page précédente et Page suivante au bout de la colonne. Les dernières colonnes donnent, pour chaque
+          équipe, le plus petit écart en jours entre deux soirs où elle est mobilisée.
           {lecture
             ? " La grille se met à jour pendant le calcul."
             : aideEffective(s)
@@ -114,7 +128,7 @@ function Grille({
               : " Entrée choisit un match, puis une autre case le déplace ou l'échange ; Échap annule."}
         </p>
         <table ref={ref} role="grid" aria-label="Calendrier par équipe" aria-describedby="calendrier-mode-emploi"
-          aria-readonly={lecture || undefined} aria-rowcount={s.equipes.length + 1} aria-colcount={s.dates.length + 1}
+          aria-readonly={lecture || undefined} aria-rowcount={s.equipes.length + 1} aria-colcount={s.dates.length + 1 + colonnesEcart.length}
           className="border-collapse text-sm">
           <thead>
             <tr role="row">
@@ -133,6 +147,12 @@ function Grille({
                   </th>
                 )
               })}
+              {colonnesEcart.map((k) => (
+                <th key={k} role="columnheader" scope="col"
+                  className="sticky top-0 z-10 w-28 bg-muted p-2 text-left align-bottom text-xs font-medium">
+                  {ENTETE_ECART[k]}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>
@@ -172,6 +192,27 @@ function Grille({
                         >
                           <Contenu key={`${c.lettres}|${c.bonus}|${c.regles.length}|${choisie}`} c={c} choisie={choisie} fondu={fondu} />
                         </button>
+                      </td>
+                    )
+                  })}
+                  {colonnesEcart.map((k, n) => {
+                    const v = ecarts.get(e.id)?.[k] ?? null
+                    const p = proprietes(i, s.dates.length + n)
+                    return (
+                      <td key={k} role="gridcell" {...p}
+                        onKeyDown={(ev) => {
+                          if (ev.key === "Escape") onEchap?.()
+                          else p.onKeyDown(ev)
+                        }}
+                        className={`border border-border px-2 whitespace-nowrap ${CASE_VISIBLE}`}>
+                        {v === null ? (
+                          <>
+                            <span aria-hidden>–</span>
+                            <span className="sr-only">moins de deux soirs</span>
+                          </>
+                        ) : (
+                          `${v} ${v > 1 ? "jours" : "jour"}`
+                        )}
                       </td>
                     )
                   })}
