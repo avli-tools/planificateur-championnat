@@ -64,6 +64,26 @@
     "A aide 2 fois au lieu de 1.",
     "C aide 0 fois au lieu de 1."
   ],
+  "trois_structure": [
+    "06/09/2025 : le match A – B a 2 équipes au lieu de 3.",
+    "06/09/2025 : D figure deux fois dans le même match.",
+    "20/09/2025 : équipe inconnue « Z ».",
+    "20/09/2025 : équipe aide « A » alors que les matchs à trois équipes n'en ont pas.",
+    "C joue 2 match(s) au lieu de 3.",
+    "F joue 2 match(s) au lieu de 3.",
+    "I joue 2 match(s) au lieu de 3."
+  ],
+  "trois_paires": [
+    "20/09/2025 (Salle B) : le match G – H – I n'oppose aucune équipe du lieu (A).",
+    "A, B et C jouent ensemble 2 fois.",
+    "A et C sont dans un même match alors que c'est interdit.",
+    "B et D devaient jouer dans un même match.",
+    "B joue 4 matchs au lieu de 3 : seule une équipe de « bonus » peut jouer un match de plus.",
+    "C joue 4 matchs au lieu de 3 : seule une équipe de « bonus » peut jouer un match de plus.",
+    "E joue 2 match(s) au lieu de 3.",
+    "I joue 2 match(s) au lieu de 3.",
+    "Le match fixé A – E – I du 01/11/2025 n'y est pas."
+  ],
   "charge_sans_aide": [
     "A a 2 engagements en moins de 8 jours : 01/09/2025, 08/09/2025.",
     "C a 2 engagements en moins de 8 jours : 01/09/2025, 08/09/2025."

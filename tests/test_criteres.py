@@ -285,3 +285,38 @@ def test_one_match_per_team_has_no_gap_to_optimize(fast):
     assert "ecart_matchs" not in active(season)
     assert "ecart_matchs_equipes" not in active(season)
     solved(season, fast)
+
+
+# Three-team matches (ADR 005) ----------------------------------------------------------
+
+
+def test_varier_adversaires_has_data_only_when_a_pair_can_meet_again():
+    from dataclasses import replace
+
+    from conftest import trio_season
+
+    from planificateur.objectifs import CRITERIA
+
+    has_data = CRITERIA["varier_adversaires"].has_data
+    assert has_data(trio_season())
+    assert not has_data(make_season())  # two teams per match: a pair plays once
+    one = replace(trio_season(), matches_per_team=1)
+    assert not has_data(one)
+    assert has_data(replace(one, bonus=frozenset("AB")))
+
+
+def test_three_team_objectives_match_the_validator(fast):
+    from dataclasses import replace
+
+    from conftest import trio_season
+
+    # The two objectives that count pairs inside trios; solved() compares the solver's
+    # value with the validator's.
+    previous = frozenset(frozenset(p) for p in ("AB", "BC", "CA", "DE"))
+    season = replace(
+        trio_season(objectifs=["nouvelles_affiches", "varier_adversaires"]),
+        previous_pairs=previous,
+    )
+    result = solved(season, fast)
+    assert value(result, "nouvelles_affiches") == 0
+    assert value(result, "varier_adversaires") == 0

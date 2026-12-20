@@ -4,12 +4,13 @@ import { Label } from "@/components/ui/label"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Switch } from "@/components/ui/switch"
 import { Button } from "@/components/ui/button"
-import { lireAffiches } from "@/lib/saison"
+import { choisirEquipesParMatch, equipesParMatch, lireAffiches } from "@/lib/saison"
 import { ChampNombre, ErreursOnglet, MessageErreur, Section, type EcranProps } from "./commun"
 
 export function EcranSaison({ saison: s, modifier, erreurs }: EcranProps) {
   const erreur = (champ: string) => erreurs.find((e) => e.champ === champ)?.texte
   const [erreurCsv, setErreurCsv] = useState("")
+  const aTrois = equipesParMatch(s) === 3
   return (
     <div className="space-y-6">
       <ErreursOnglet erreurs={erreurs} />
@@ -34,8 +35,31 @@ export function EcranSaison({ saison: s, modifier, erreurs }: EcranProps) {
           erreur={erreur("matchs")}
           onChange={(v) => modifier((x) => ({ ...x, matchsParEquipe: v }))}
         />
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-medium">Équipes par match</legend>
+          <RadioGroup
+            value={aTrois ? "3" : "2"}
+            onValueChange={(v) => modifier((x) => choisirEquipesParMatch(x, v === "3" ? 3 : 2))}
+            aria-describedby="equipes-par-match-aide"
+          >
+            <div className="flex items-center gap-2">
+              <RadioGroupItem value="2" id="par-match-2" />
+              <Label htmlFor="par-match-2">Matchs à deux équipes</Label>
+            </div>
+            <div className="flex items-center gap-2">
+              <RadioGroupItem value="3" id="par-match-3" />
+              <Label htmlFor="par-match-3">Matchs à trois équipes</Label>
+            </div>
+          </RadioGroup>
+          <p id="equipes-par-match-aide" className="text-sm text-muted-foreground">
+            {aTrois
+              ? "Pas d'équipe aide, matchs fixés à trois équipes. Les réglages de l'aide sont gardés pour un retour à deux."
+              : "Chaque match oppose deux équipes."}
+          </p>
+        </fieldset>
       </Section>
 
+      {!aTrois && (
       <Section
         titre="Équipe aide"
         aide="Une équipe qui ne joue pas ce soir-là aide à l'organisation du match."
@@ -77,6 +101,7 @@ export function EcranSaison({ saison: s, modifier, erreurs }: EcranProps) {
           </fieldset>
         )}
       </Section>
+      )}
 
       <Section
         titre="Pas trop de soirs rapprochés"
@@ -90,7 +115,7 @@ export function EcranSaison({ saison: s, modifier, erreurs }: EcranProps) {
             <ChampNombre id="cm-jours" libelle="Sur une période de (jours)" min={1} valeur={s.chargeMatchs.jours}
               onChange={(v) => modifier((x) => ({ ...x, chargeMatchs: { ...x.chargeMatchs, jours: v } }))} />
           </fieldset>
-          {s.avecAide && (
+          {s.avecAide && !aTrois && (
             <fieldset className="flex flex-wrap gap-3 rounded-lg border border-border p-3">
               <legend className="px-1 text-sm font-medium">Soirs où une équipe joue ou aide</legend>
               <ChampNombre id="ce-max" libelle="Au plus (soirs)" min={1} valeur={s.chargeEngagements.maximum}
@@ -118,7 +143,7 @@ export function EcranSaison({ saison: s, modifier, erreurs }: EcranProps) {
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-sm">
               {s.saisonPrecedente.fichier} :{" "}
-              {s.saisonPrecedente.paires.length > 1 ? `${s.saisonPrecedente.paires.length} affiches gardées` : "1 affiche gardée"} avec la saison.
+              {s.saisonPrecedente.paires.length > 1 ? `${s.saisonPrecedente.paires.length} rencontres gardées` : "1 rencontre gardée"} avec la saison.
             </span>
             <Button variant="outline" size="lg" onClick={() => modifier((x) => ({ ...x, saisonPrecedente: null }))}>
               Retirer

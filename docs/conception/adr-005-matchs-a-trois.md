@@ -1,7 +1,7 @@
 # ADR 005 : les matchs à trois équipes
 
 Date : 20 décembre 2026. Statut : accepté après deux revues (A, puis B à
-froid), à implémenter.
+froid), implémenté (voir « Écarts à l'implémentation » en fin de document).
 
 ## Contexte
 
@@ -350,3 +350,28 @@ Chaque étape commence par ses tests.
 - Le geste « échanger deux équipes entre deux matchs » dans les corrections :
   à proposer après l'essai sur une vraie saison des Poussins.
 - Montrer les paires répétées dans le tableau « Par équipe ».
+
+## Écarts à l'implémentation
+
+- `normaliserSaison` n'ajoute `varier_adversaires` qu'aux saisons à trois, et
+  seulement cet objectif. L'ajouter aussi à deux aurait changé le JSON de tout
+  ancien lien, donc fait dire « la saison a changé » à chaque calendrier gardé
+  dans le navigateur. À deux, il n'a de toute façon pas de données ; le passage
+  à trois l'insère à sa place par défaut. Les objectifs qu'une personne a
+  retirés exprès ne reviennent pas.
+- La correction d'un match fixé après une bascule se fait sur la ligne du
+  match, dans l'onglet Contraintes : un choix « Troisième équipe » à trois, un
+  bouton « Retirer la troisième équipe » à deux. Pas de lien « Corriger ».
+- `Saison.equipesParMatch` vaut `3` ou est absent (jamais `2`), pour que les
+  saisons à deux restent identiques octet pour octet.
+- Le message du validateur sur une équipe aide dans une saison sans aide ne
+  cite plus `aides_par_equipe: 0` à trois.
+- Le passage de deux à trois ajoute `varier_adversaires` s'il manque ; le retour
+  à deux le laisse (sans données à deux, il ne change rien au calcul). Un ancien
+  calendrier gardé dira donc « la saison a changé » après un aller-retour, ce
+  qui est exact : la liste des objectifs a changé.
+- Retirer une équipe qui n'est que l'aide d'un match fixé garde le match et vide
+  son aide : à trois, cette aide est cachée, et le match ne doit pas disparaître
+  pour un champ invisible.
+  De même, à deux, retirer l'équipe restée en troisième d'un match fixé garde
+  le match et retire seulement cette troisième équipe.

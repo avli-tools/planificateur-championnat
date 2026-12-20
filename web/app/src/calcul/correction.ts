@@ -2,7 +2,7 @@
 // tenu par l'écran Calcul à côté de etatCalcul. La table de décision du geste
 // « choisir, puis viser » est dans `activer`.
 
-import type { Saison } from "@/lib/saison"
+import { aideEffective, equipesDuFixe, type Saison } from "@/lib/saison"
 import type { ResultatVerification } from "./evenements"
 import {
   changerAide,
@@ -104,11 +104,11 @@ function activer(e: EtatCorrection, a: Extract<ActionCorrection, { type: "active
   const n = noms(s)
   const matchsCase = p.matchs.filter((m) => m.date === a.date && m.equipes.includes(a.equipe))
   const jouee = p.matchs.some((m) => m.date === a.date)
-  const estAide = s.avecAide && jouee && p.aides[a.date] === a.equipe
+  const estAide = aideEffective(s) && jouee && p.aides[a.date] === a.equipe
   const matchsDate = p.matchs.filter((m) => m.date === a.date)
 
   const choisirMatch = (cle: string) => {
-    const fixe = s.fixes.some((f) => f.date === a.date && cleMatch({ date: f.date, equipes: [f.equipe1, f.equipe2] }) === cle)
+    const fixe = s.fixes.some((f) => f.date === a.date && cleMatch({ date: f.date, equipes: equipesDuFixe(f) }) === cle)
     const texte =
       `Match ${n.match(cle, p)} du ${n.date(a.date)} choisi : visez une autre date pour le déplacer, ` +
       "ou un autre match pour l'échanger. Échap pour annuler." +
@@ -129,7 +129,7 @@ function activer(e: EtatCorrection, a: Extract<ActionCorrection, { type: "active
   if (!c) {
     if (matchsCase.length) return choisirMatch(cleMatch(matchsCase[0]))
     if (estAide) return choisirAide()
-    return dire(e, s.avecAide ? "Choisissez un match (J) ou une équipe aide (A)." : "Choisissez un match (J).")
+    return dire(e, aideEffective(s) ? "Choisissez un match (J) ou une équipe aide (A)." : "Choisissez un match (J).")
   }
 
   if (c.type === "match") {

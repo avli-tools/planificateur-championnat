@@ -54,17 +54,17 @@ def local_constraints(season: Season) -> list[SoftConstraint]:
         result.append(
             SoftConstraint("presence", (name, date), f"{name} doit jouer le {format_date(date)}")
         )
+    two = season.match_size == 2
+    forbidden = "ne doivent pas s'affronter" if two else "ne doivent jamais être dans un même match"
+    required = (
+        "doivent s'affronter" if two else "doivent jouer au moins une fois dans un même match"
+    )
     for a, b in sorted(season.forbidden_pairs, key=lambda x: (index[x[0]], index[x[1]])):
-        result.append(
-            SoftConstraint("rencontre_interdite", (a, b), f"{a} et {b} ne doivent pas s'affronter")
-        )
+        result.append(SoftConstraint("rencontre_interdite", (a, b), f"{a} et {b} {forbidden}"))
     for a, b in sorted(season.required_pairs, key=lambda x: (index[x[0]], index[x[1]])):
-        result.append(
-            SoftConstraint("rencontre_imposee", (a, b), f"{a} et {b} doivent s'affronter")
-        )
+        result.append(SoftConstraint("rencontre_imposee", (a, b), f"{a} et {b} {required}"))
     for fixed in season.fixed_matches:
-        a, b = fixed.teams
-        description = f"match fixé {a} – {b} le {format_date(fixed.date)}"
+        description = f"match fixé {' – '.join(fixed.teams)} le {format_date(fixed.date)}"
         if fixed.helper:
             description += f" (aide : {fixed.helper})"
         result.append(SoftConstraint("match_fixe", fixed, description))

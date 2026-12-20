@@ -9,7 +9,7 @@ import type { EtapeVue } from "@/calcul/etat"
 import type { Calendrier as CalendrierMoteur, LigneCalendrier, ResultatVerification } from "@/calcul/evenements"
 import { casesCalendrier, cleMatch, lignesDe, memesPlannings, planningDe, saisonDeReference } from "@/calcul/grille"
 import { telecharger } from "@/lib/fichiers"
-import type { Saison } from "@/lib/saison"
+import { aideEffective, type Saison } from "@/lib/saison"
 import { bonusDe, cleSaison, corrigeValide, empreinte, type CorrigeGarde } from "@/calcul/garde"
 import { Calendrier, ListeEtapes, ParEquipe } from "./tableaux"
 
@@ -290,7 +290,7 @@ export function EcranResultat(p: ResultatProps) {
         <h3 id="titre-grille" className="text-lg font-bold">Grille du calendrier</h3>
         <p className="text-sm">
           Choisissez un match (J), puis une autre date pour l'y déplacer, ou un autre match pour échanger leurs dates.
-          {sc.avecAide && " Choisissez une équipe aide (A), puis une autre équipe du même soir, ou l'équipe aide d'une autre date pour les échanger."}{" "}
+          {aideEffective(sc) && " Choisissez une équipe aide (A), puis une autre équipe du même soir, ou l'équipe aide d'une autre date pour les échanger."}{" "}
           Une date obligatoire doit garder son nombre de matchs : un échange ne casse rien, un déplacement presque
           toujours.
         </p>
@@ -359,7 +359,7 @@ export function EcranResultat(p: ResultatProps) {
         )}
       </section>
 
-      <Calendrier saison={refSaison} lignes={lignes} titre="Calendrier" choixAide={refSaison.avecAide ? choixAide : undefined} />
+      <Calendrier saison={refSaison} lignes={lignes} titre="Calendrier" choixAide={aideEffective(refSaison) ? choixAide : undefined} />
       <ParEquipe saison={refSaison} lignes={lignes} />
       <div className="border-t border-border pt-4">
         <Button size="lg" variant="ghost" className="h-11" onClick={p.recommencer}>

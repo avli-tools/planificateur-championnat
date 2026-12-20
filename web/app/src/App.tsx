@@ -6,7 +6,7 @@ import { Toaster } from "@/components/ui/sonner"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { saisonExemple } from "@/lib/exemple"
 import { decoder, encoder } from "@/lib/partage"
-import { saisonVide, valider, type Onglet, type Saison } from "@/lib/saison"
+import { normaliserSaison, saisonVide, valider, type Onglet, type Saison } from "@/lib/saison"
 import { Verrou } from "@/lib/verrou"
 import { EcranCalcul, type TypeEtat } from "@/ecrans/calcul"
 import { EcranContraintes } from "@/ecrans/contraintes"
@@ -66,7 +66,7 @@ export default function App() {
     if (!fragment) return setAccueil(true)
     decoder<Partial<Saison>>(fragment).then((lu) => {
       // Un lien d'une version plus ancienne peut manquer de champs : ils prennent leur valeur par défaut.
-      const s = lu && typeof lu === "object" && Array.isArray(lu.equipes) ? { ...saisonVide(), ...lu } : null
+      const s = lu && typeof lu === "object" && Array.isArray(lu.equipes) ? normaliserSaison({ ...saisonVide(), ...lu }) : null
       if (!s) {
         toast.error("Le lien est abîmé : choisissez par quoi commencer.")
         return setAccueil(true)

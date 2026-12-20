@@ -10,10 +10,13 @@ from planificateur.validateur import Summary, bonus_matches, score
 
 _WEEKDAYS = ("lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim.")
 HEADER = ("Date", "Lieu", "Équipe 1", "Équipe 2", "Équipe aide")
+# Three-team seasons only (ADR 005): two-team files stay as they were, byte for byte.
+HEADER_THREE = ("Date", "Lieu", "Équipe 1", "Équipe 2", "Équipe 3", "Équipe aide")
 # Headers this tool wrote in earlier versions: such files may be regenerated.
 PROVISIONAL_CSV_LINE = f"{PROVISIONAL_LINE_START} : il ne respecte pas toutes les contraintes"
 _OWN_CSV_HEADERS = (
     ";".join(HEADER),
+    ";".join(HEADER_THREE),
     PROVISIONAL_CSV_LINE,
     "Date;Équipe 1;Équipe 2;Équipe organisatrice",
 )
@@ -36,6 +39,21 @@ def _table(header: tuple[str, ...], rows: list[tuple[str, ...]]) -> list[str]:
     lines = ["| " + " | ".join(header) + " |", "|" + "|".join(" --- " for _ in header) + "|"]
     lines += ["| " + " | ".join(row) + " |" for row in rows]
     return lines
+
+
+def _header(season: Season) -> tuple[str, ...]:
+    return HEADER_THREE if season.match_size == 3 else HEADER
+
+
+def _row(season: Season, f: Fixture, date: str) -> tuple[str, ...]:
+    """A line of the schedule: date, venue, the teams of the match, the helper."""
+    teams = (*f.teams, "")[:3] if season.match_size == 3 else (f.team1, f.team2)
+    return (date, season.venue(f.date), *teams, f.helper or "")
+
+
+def _and(names: list[str]) -> str:
+    """« A », « A et B », « A, B et C »."""
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + f" et {names[-1]}"
 
 
 def _days(value: int | None) -> str:
@@ -71,20 +89,17 @@ def markdown(
         lines += [f"> - {w}" for w in warnings]
         lines.append("")
 
-    rows = [
-        (_long_date(f.date), season.venue(f.date), f.team1, f.team2, f.helper or "")
-        for f in fixtures
-    ]
-    lines += _table(HEADER, rows)
+    rows = [_row(season, f, _long_date(f.date)) for f in fixtures]
+    lines += _table(_header(season), rows)
     owners: dict[Fixture, list[str]] = {}
     for team, f in bonus_matches(season, fixtures).items():
         owners.setdefault(f, []).append(team)
     if owners:
         lines.append("")
-        for f in sorted(owners, key=lambda f: (f.date, f.team1, f.team2)):
+        for f in sorted(owners, key=lambda f: (f.date, f.teams)):
             lines.append(
-                f"- {_long_date(f.date)}, {f.team1} – {f.team2} : match bonus de "
-                + " et ".join(sorted(owners[f]))
+                f"- {_long_date(f.date)}, {' – '.join(f.teams)} : match bonus de "
+                + _and(sorted(owners[f]))
                 + "."
             )
 
@@ -127,9 +142,11 @@ def markdown(
         lines.append(f"- Participations bonus : {values['matchs_bonus']:.0f}")
     if season.long_trips:
         lines.append(f"- Engagements dans un lieu à éviter : {values['deplacements']:.0f}")
+    if season.match_size == 3:
+        lines.append(f"- Rencontres répétées d'une même paire : {values['varier_adversaires']:.0f}")
     if season.previous_pairs:
         lines.append(
-            f"- Affiches déjà jouées la saison précédente : {values['nouvelles_affiches']:.0f}"
+            f"- Rencontres déjà jouées la saison précédente : {values['nouvelles_affiches']:.0f}"
         )
     lines.append("")
     return "\n".join(lines)
@@ -142,11 +159,9 @@ def csv_text(season: Season, fixtures: list[Fixture], provisional: bool = False)
     writer = csv.writer(buffer, delimiter=";", lineterminator="\n")
     if provisional:
         writer.writerow((PROVISIONAL_CSV_LINE,))
-    writer.writerow(HEADER)
+    writer.writerow(_header(season))
     for f in fixtures:
-        writer.writerow(
-            (format_date(f.date), season.venue(f.date), f.team1, f.team2, f.helper or "")
-        )
+        writer.writerow(_row(season, f, format_date(f.date)))
     return buffer.getvalue()
 
 

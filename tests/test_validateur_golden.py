@@ -14,7 +14,16 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from conftest import NO_HELPER, bonus_season, d, make_season, variable_season
+from conftest import (
+    NO_HELPER,
+    TRIO_VALID,
+    bonus_season,
+    d,
+    make_season,
+    trio,
+    trio_season,
+    variable_season,
+)
 from test_validateur import BONUS, TWO_ON_FIRST, VALID, two_on_first, with_line
 
 from planificateur import config
@@ -93,6 +102,31 @@ def _cases():
         ),
         # Wrong number of helps, with fixed helper counts.
         "aides_comptees": (make_season(), with_line(4, helper="A")),
+        # Three-team matches (ADR 005): a match short of a team, a team twice in its
+        # match, an unknown third team, a helper in a league without one.
+        "trois_structure": (
+            trio_season(),
+            [
+                replace(TRIO_VALID[0], team3=None),
+                replace(TRIO_VALID[1], team3="D"),
+                replace(TRIO_VALID[2], team3="Z", helper="A"),
+                *TRIO_VALID[3:],
+            ],
+        ),
+        # The same trio twice; forbidden and required pairs inside trios; a fixed trio
+        # missing; a home team missing from a trio.
+        "trois_paires": (
+            replace(
+                trio_season(
+                    rencontres_interdites=[["A", "C"]],
+                    rencontres_imposees=[["B", "D"]],
+                    lieux={"dates": {"20/09/2025": "Salle B"}},
+                    equipes_du_lieu={"Salle B": ["A"]},
+                ),
+                fixed_matches=(config.FixedMatch(d("01/11/2025"), ("A", "E", "I")),),
+            ),
+            [*TRIO_VALID[:8], trio("29/11/2025", "C", "A", "B")],
+        ),
         # Engagement load in a league without helpers.
         "charge_sans_aide": (
             replace(variable_season(), engagement_load=config.Load(1, 8)),

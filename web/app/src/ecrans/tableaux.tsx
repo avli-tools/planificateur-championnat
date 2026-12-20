@@ -5,7 +5,7 @@ import type { EtapeVue, Statut } from "@/calcul/etat"
 import type { LigneCalendrier } from "@/calcul/evenements"
 import { equipesDe } from "@/calcul/grille"
 import { valeurLisible } from "@/calcul/garde"
-import { OBJECTIFS, jourSemaine, lireDate, type Saison } from "@/lib/saison"
+import { OBJECTIFS, aideEffective, equipesParMatch, jourSemaine, lireDate, type Saison } from "@/lib/saison"
 import { Section } from "./commun"
 
 const STATUT: Record<Statut, string> = {
@@ -27,6 +27,8 @@ export function Calendrier({ saison: s, lignes, titre, choixAide }: {
 }) {
   const nom = (id: string) => s.equipes.find((e) => e.id === id)?.nom ?? ""
   const lieu = (id: string) => s.dates.find((d) => d.id === id)?.lieu ?? ""
+  const aTrois = equipesParMatch(s) === 3
+  const aide = aideEffective(s)
   return (
     <Section titre={titre}>
       <div className="overflow-x-auto">
@@ -38,28 +40,37 @@ export function Calendrier({ saison: s, lignes, titre, choixAide }: {
               <TableHead>Lieu</TableHead>
               <TableHead>Équipe 1</TableHead>
               <TableHead>Équipe 2</TableHead>
-              {s.avecAide && <TableHead>Équipe aide</TableHead>}
+              {aTrois && <TableHead>Équipe 3</TableHead>}
+              {aide && <TableHead>Équipe aide</TableHead>}
             </TableRow>
           </TableHeader>
           <TableBody>
             {lignes.map((l, k) => {
-              const [e1, e2] = equipesDe(l)
+              const equipes = equipesDe(l)
+              const triees = [...equipes].sort().join("+")
               // Clé stable : un match déplacé ne remonte pas les lignes voisines (focus du choix de l'aide).
-              const cle = `${l.date}|${[e1, e2].sort().join("+")}|${lignes.slice(0, k).filter((x) => x.date === l.date && equipesDe(x).sort().join("+") === [e1, e2].sort().join("+")).length}`
+              const cle = `${l.date}|${triees}|${lignes.slice(0, k).filter((x) => x.date === l.date && equipesDe(x).sort().join("+") === triees).length}`
+              const bonus = l.bonus && (
+                <span className="ml-2 rounded bg-avli-jaune px-1.5 text-xs font-bold text-avli-noir">match bonus</span>
+              )
               const premiere = k === 0 || lignes[k - 1].date !== l.date
               return (
                 <TableRow key={cle}>
                   <TableCell>{l.texte}</TableCell>
                   <TableCell>{jourSemaine(l.texte)}</TableCell>
                   <TableCell>{lieu(l.date)}</TableCell>
-                  <TableCell>{nom(e1)}</TableCell>
+                  <TableCell>{nom(equipes[0])}</TableCell>
                   <TableCell>
-                    {nom(e2)}
-                    {l.bonus && (
-                      <span className="ml-2 rounded bg-avli-jaune px-1.5 text-xs font-bold text-avli-noir">match bonus</span>
-                    )}
+                    {nom(equipes[1])}
+                    {!aTrois && bonus}
                   </TableCell>
-                  {s.avecAide && <TableCell>{choixAide && premiere ? choixAide(l.date) : nom(l.aide)}</TableCell>}
+                  {aTrois && (
+                    <TableCell>
+                      {nom(equipes[2] ?? "")}
+                      {bonus}
+                    </TableCell>
+                  )}
+                  {aide && <TableCell>{choixAide && premiere ? choixAide(l.date) : nom(l.aide)}</TableCell>}
                 </TableRow>
               )
             })}
@@ -80,7 +91,7 @@ export function ParEquipe({ saison: s, lignes }: { saison: Saison; lignes: Ligne
             <TableRow>
               <TableHead>Équipe</TableHead>
               <TableHead>Matchs</TableHead>
-              {s.avecAide && <TableHead>Aides</TableHead>}
+              {aideEffective(s) && <TableHead>Aides</TableHead>}
               <TableHead>Plus petit écart entre deux matchs</TableHead>
             </TableRow>
           </TableHeader>
@@ -93,7 +104,7 @@ export function ParEquipe({ saison: s, lignes }: { saison: Saison; lignes: Ligne
                 <TableRow key={e.id}>
                   <TableCell>{e.nom}</TableCell>
                   <TableCell>{matchs.join(", ")}</TableCell>
-                  {s.avecAide && <TableCell>{aides}</TableCell>}
+                  {aideEffective(s) && <TableCell>{aides}</TableCell>}
                   <TableCell>{ecarts.length ? `${Math.min(...ecarts)} jours` : "–"}</TableCell>
                 </TableRow>
               )

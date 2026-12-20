@@ -166,6 +166,7 @@ DEFAULT_OBJECTIVES = (
     "matchs_bonus",
     "ecart_matchs",
     "ecart_matchs_equipes",
+    "varier_adversaires",
     "deplacements",
     "jours",
     "nouvelles_affiches",
@@ -537,3 +538,233 @@ def test_default_objectives_are_exactly_the_registered_criteria():
     from planificateur.objectifs import CRITERIA
 
     assert set(config.DEFAULT_OBJECTIVES) == set(CRITERIA)
+
+
+# Three-team matches (ADR 005) ----------------------------------------------------------
+
+TRIO_DATES_FIRST_FOUR = [{"06/09/2025": 2}, "20/09/2025", "04/10/2025", "18/10/2025"]
+
+
+def test_two_teams_per_match_by_default():
+    assert make_season().match_size == 2
+
+
+def test_three_team_season_has_no_helper_and_needs_no_engagement_load():
+    from conftest import trio_data
+
+    season = config.parse(trio_data())
+    assert season.match_size == 3
+    assert season.helps_per_team == 0
+    assert not season.has_helpers
+    assert season.engagement_load is None
+    assert season.matches_range() == (9, 9)
+    assert season.played_dates_range() == (7, 7)
+
+
+def test_three_team_season_accepts_an_explicit_zero_help():
+    from conftest import trio_data
+
+    data = trio_data()
+    data["parametres"]["aides_par_equipe"] = 0
+    assert config.parse(data).helps_per_team == 0
+
+
+@pytest.mark.parametrize("key", ["aides_par_equipe", "organisations_par_equipe"])
+def test_three_team_season_rejects_helps_and_quotes_the_written_key(key):
+    from conftest import trio_data
+
+    data = trio_data()
+    data["parametres"][key] = 1
+    (error,) = errors_of(data)
+    assert "trois équipes par match" in error
+    assert "pas d'équipe aide" in error
+    assert f"« {key} »" in error
+
+
+@pytest.mark.parametrize("value", [1, 4, "trois", True, None])
+def test_teams_per_match_is_two_or_three(value):
+    from conftest import trio_data
+
+    data = trio_data()
+    data["parametres"]["equipes_par_match"] = value
+    errors = errors_of(data)
+    assert any("equipes_par_match" in e and "2 ou 3" in e for e in errors)
+
+
+def test_three_team_places_must_be_a_multiple_of_three():
+    from conftest import trio_data
+
+    # Ten teams, two matches each: 20 places; one bonus team makes 21, seven matches.
+    data = trio_data(teams=10, matches=2)
+    (error,) = errors_of(data)
+    assert "10 équipes × 2 matchs = 20 places" in error
+    assert "pas un multiple de 3" in error
+    assert "au moins 1 équipe bonus, il y en a 0" in error
+    data["bonus"] = ["A"]
+    data["dates_de_reserve"] = data.pop("dates")[5:]
+    data["dates"] = TRIO_DATES_FIRST_FOUR
+    assert config.parse(data).matches_range() == (7, 7)
+
+
+def test_three_team_places_two_short_need_two_bonus_teams():
+    from conftest import trio_data
+
+    # Eleven teams, two matches each: 22 places, 24 with two bonus teams.
+    data = trio_data(teams=11, matches=2)
+    data["bonus"] = ["A"]
+    (error,) = errors_of(data)
+    assert "au moins 2 équipes bonus, il y en a 1" in error
+
+
+def test_three_team_dates_offer_three_places_per_match():
+    from conftest import trio_data
+
+    # Five dates of one match offer 15 places: too few for 9 teams × 3 matches.
+    data = trio_data(dates=["06/09/2025", "20/09/2025", "04/10/2025", "18/10/2025", "01/11/2025"])
+    (error,) = errors_of(data)
+    assert "27 places" in error and "15" in error
+
+
+def test_three_team_busy_date_needs_three_teams_per_match():
+    from conftest import trio_data
+
+    # Two matches on a date need six teams; five are not enough.
+    data = trio_data(teams=5, dates=[{"06/09/2025": 2}, "20/09/2025", "04/10/2025"])
+    errors = errors_of(data)
+    assert any("demandent au moins 6 équipes" in e and "il y en a 5" in e for e in errors)
+
+
+def test_match_count_range_divides_by_the_match_size():
+    assert config.match_count_range(9, 3, 0, [2, 1, 1, 2, 1, 1, 1], [], match_size=3) == (9, 9)
+    # 20 places and one bonus participation: exactly 7 matches.
+    assert config.match_count_range(10, 2, 1, [1] * 5, [1, 1, 1], match_size=3) == (7, 7)
+    # 22 places, two bonus participations at most: 8 matches, never 7 or 9.
+    assert config.match_count_range(11, 2, 2, [1] * 6, [1, 1, 1], match_size=3) == (8, 8)
+    assert config.match_count_range(5, 2, 0, [1] * 5, []) == (5, 5)
+
+
+def test_three_team_fixed_match_is_stored_in_declaration_order():
+    from conftest import trio_data
+
+    data = trio_data()
+    data["matchs_fixes"] = [{"date": "20/09/2025", "equipes": ["C", "A", "B"]}]
+    (fixed,) = config.parse(data).fixed_matches
+    assert fixed.teams == ("A", "B", "C")
+    assert fixed.helper is None
+
+
+@pytest.mark.parametrize(
+    ("teams", "expected"),
+    [
+        (["A", "B"], "il faut exactement trois équipes"),
+        (["A", "B", "C", "D"], "il faut exactement trois équipes"),
+        (["A", "B", "A"], "« A » figure deux fois dans ce match"),
+    ],
+)
+def test_three_team_fixed_match_needs_three_different_teams(teams, expected):
+    from conftest import trio_data
+
+    data = trio_data()
+    data["matchs_fixes"] = [{"date": "20/09/2025", "equipes": teams}]
+    (error,) = errors_of(data)
+    assert expected in error and "matchs_fixes" in error
+
+
+def test_three_team_fixed_trio_twice_is_an_error_but_a_shared_pair_is_not():
+    from conftest import trio_data
+
+    data = trio_data()
+    data["matchs_fixes"] = [
+        {"date": "20/09/2025", "equipes": ["A", "B", "C"]},
+        {"date": "04/10/2025", "equipes": ["C", "B", "A"]},
+    ]
+    (error,) = errors_of(data)
+    assert "Le match A – B – C est fixé deux fois (20/09/2025 et 04/10/2025)." in error
+    data["matchs_fixes"][1]["equipes"] = ["A", "B", "D"]
+    assert len(config.parse(data).fixed_matches) == 2
+
+
+def test_three_team_fixed_match_has_no_helper():
+    from conftest import trio_data
+
+    data = trio_data()
+    data["matchs_fixes"] = [{"date": "20/09/2025", "equipes": ["A", "B", "C"], "aide": "D"}]
+    (error,) = errors_of(data)
+    assert "« aide » impossible avec trois équipes par match" in error
+
+
+def test_three_team_objective_list_without_varier_adversaires_gets_a_warning():
+    from conftest import trio_data
+
+    data = trio_data()
+    data["objectifs"] = ["regularite"]
+    (warning,) = config.parse(data).warnings
+    assert "« varier_adversaires » n'est pas dans « objectifs »" in warning
+    assert config.parse(trio_data()).warnings == ()
+    assert make_season(objectifs=["regularite"]).warnings == ()
+
+
+THREE_TEAM_CSV = (
+    "Date;Lieu;Équipe 1;Équipe 2;Équipe 3;Équipe aide\n"
+    "06/09/2024;Cazard;A;B;C;\n"
+    "20/09/2024;Cazard;A;B;D;\n"
+    "04/10/2024;Cazard;A;E;X;\n"
+)
+
+
+def test_three_team_previous_csv_gives_the_pairs_of_each_match():
+    rows, problem = config.read_previous_csv(THREE_TEAM_CSV, "precedente.csv")
+    assert problem is None
+    assert rows[0] == ("A", "B", "C")
+    pairs, warnings = config.previous_pairs(rows, ["A", "B", "C", "D", "E"])
+    # A–B twice counts once; X is unknown: its pairs are dropped, A–E is kept.
+    assert pairs == {frozenset(p) for p in ("AB", "AC", "BC", "AD", "BD", "AE")}
+    (warning,) = warnings
+    assert "équipe inconnue « X », ses rencontres sont ignorées" in warning
+
+
+def test_three_team_previous_csv_read_by_a_two_team_season(tmp_path):
+    season = config.load(write_season(tmp_path, THREE_TEAM_CSV))
+    assert frozenset("AB") in season.previous_pairs
+    assert frozenset("CD") not in season.previous_pairs
+
+
+def test_two_team_previous_csv_read_by_a_three_team_season(tmp_path):
+    import yaml
+    from conftest import trio_data
+
+    (tmp_path / "precedente.csv").write_text(PREVIOUS_CSV, encoding="utf-8")
+    data = trio_data()
+    data["saison_precedente"] = "precedente.csv"
+    path = tmp_path / "saison.yaml"
+    path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+    assert config.load(path).previous_pairs == {frozenset("AB"), frozenset("DE")}
+
+
+@pytest.mark.parametrize("value", [4, "trois"])
+def test_a_wrong_teams_per_match_is_the_only_error(value):
+    from conftest import trio_data
+
+    data = trio_data()
+    data["parametres"]["equipes_par_match"] = value
+    (error,) = errors_of(data)
+    assert "2 ou 3" in error
+
+
+def test_no_varier_adversaires_warning_when_no_pair_can_meet_twice():
+    from conftest import trio_data
+
+    # Nine teams, one match each, no bonus team: no pair can meet twice.
+    data = trio_data(matches=1, dates=["06/09/2025", "20/09/2025", "04/10/2025"])
+    data["objectifs"] = ["regularite"]
+    assert config.parse(data).warnings == ()
+
+
+def test_a_wrong_teams_per_match_does_not_judge_the_fixed_matches():
+    from conftest import trio_data
+
+    data = trio_data()
+    data["parametres"]["equipes_par_match"] = 4
+    data["matchs_fixes"] = [{"date": "20/09/2025", "equipes": ["A", "B", "C"]}]
+    (error,) = errors_of(data)
+    assert "2 ou 3" in error

@@ -11,6 +11,7 @@ Three levels, from the most precise to the most general:
    the load limits are loosened one step at a time.
 """
 
+import itertools
 import math
 from dataclasses import dataclass, field, replace
 
@@ -37,7 +38,7 @@ class Diagnosis:
 def _least_matches(season: Season) -> dict:
     """Fewest matches each date must hold: its capacity when mandatory; for a reserve date,
     what the other dates cannot hold."""
-    needed = (season.matches_range() or (-(-season.places // 2), 0))[0]
+    needed = (season.matches_range() or (-(-season.places // season.match_size), 0))[0]
     full = sum(season.matches_on(d) for d in season.dates)
     return {
         date: season.matches_on(date)
@@ -54,27 +55,29 @@ def quick_checks(season: Season) -> list[str]:
     helpers = season.has_helpers
     least = _least_matches(season)
     m = season.matches_per_team
+    q = season.match_size
+    per_match = "deux par match" if q == 2 else "trois par match"
 
     def available(team, date):
         return (team, date) not in unavailable
 
     def teams_needed(date) -> int:
-        return 2 * least[date] + (helpers and least[date] > 0)
+        return q * least[date] + (helpers and least[date] > 0)
 
     for date in season.dates:
         free = [t for t in season.teams if available(t, date)]
         needed = teams_needed(date)
         if len(free) < needed:
-            why = "deux par match et une équipe aide" if helpers else "deux par match"
+            why = f"{per_match} et une équipe aide" if helpers else per_match
             problems.append(
                 f"Le {format_date(date)}, seules {len(free)} équipes sont disponibles ; "
                 f"il en faut {needed} ({why})."
             )
         forced = [t for t, d in season.forced if d == date]
-        if len(forced) > 2 * season.matches_on(date):
+        if len(forced) > q * season.matches_on(date):
             problems.append(
                 f"Le {format_date(date)}, {len(forced)} équipes doivent jouer, "
-                f"mais il n'y a que {2 * season.matches_on(date)} places."
+                f"mais il n'y a que {q * season.matches_on(date)} places."
             )
         venue = season.venue(date)
         home = season.home_teams.get(venue)
@@ -109,31 +112,48 @@ def quick_checks(season: Season) -> list[str]:
 
     for fixed in season.fixed_matches:
         when = format_date(fixed.date)
-        a, b = fixed.teams
+        match = " – ".join(fixed.teams)
         for team in (*fixed.teams, fixed.helper):
             if team and not available(team, fixed.date):
                 problems.append(f"Match fixé le {when} : {team} est indisponible ce jour-là.")
-        if (a, b) in season.forbidden_pairs:
-            problems.append(f"Le match fixé {a} – {b} ({when}) est une rencontre interdite.")
+        inside = [season.pair(a, b) for a, b in itertools.combinations(fixed.teams, 2)]
+        for a, b in inside:
+            if (a, b) not in season.forbidden_pairs:
+                continue
+            if q == 2:
+                problems.append(f"Le match fixé {match} ({when}) est une rencontre interdite.")
+            else:
+                problems.append(
+                    f"Le match fixé {match} ({when}) contient la rencontre interdite {a} – {b}."
+                )
         for team, date in season.forced:
             if date == fixed.date and season.matches_on(date) == 1 and team not in fixed.teams:
                 problems.append(
-                    f"{team} doit jouer le {when}, mais le match fixé ce jour-là est {a} – {b}."
+                    f"{team} doit jouer le {when}, mais le match fixé ce jour-là est {match}."
                 )
 
     for a, b in sorted(season.required_pairs & season.forbidden_pairs):
-        problems.append(f"{a} et {b} doivent s'affronter, mais cette rencontre est interdite.")
+        if season.match_size == 2:
+            problems.append(f"{a} et {b} doivent s'affronter, mais cette rencontre est interdite.")
+        else:
+            problems.append(f"{a} et {b} doivent jouer dans un même match, mais c'est interdit.")
     for team in season.teams:
         required = [p for p in season.required_pairs if team in p]
         most = m + (team in season.bonus)
-        if len(required) > most:
+        if q == 2 and len(required) > most:
             problems.append(
                 f"{team} a {len(required)} rencontres imposées, plus que ses {most} matchs."
+            )
+        elif q > 2 and len(required) > (q - 1) * most:
+            # A match covers q − 1 pairs of the team (ADR 005).
+            problems.append(
+                f"{team} a {len(required)} rencontres imposées, plus que ses {most} matchs à "
+                f"trois équipes n'en couvrent ({(q - 1) * most})."
             )
 
     if season.engagement_load is not None:
         problems += _window_checks(season, season.engagement_load, teams_needed, "engagements")
-    problems += _window_checks(season, season.match_load, lambda d: 2 * least[d], "matchs")
+    problems += _window_checks(season, season.match_load, lambda d: q * least[d], "matchs")
     return problems
 
 

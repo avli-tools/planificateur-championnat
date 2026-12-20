@@ -77,3 +77,40 @@ describe("grille des disponibilités au clavier", () => {
     expect(caseDe("A", "03/12/2026").tabIndex).toBe(-1)
   })
 })
+
+describe("matchs fixés et matchs à trois équipes (ADR 005)", () => {
+  const avecFixe = (s: Saison): Saison => ({
+    ...s,
+    fixes: [{ id: "f1", date: "d2", equipe1: "eA", equipe2: "eB", equipe3: "eC", aide: "" }],
+  })
+
+  function BancFixe({ initiale, garder }: { initiale: Saison; garder: (s: Saison) => void }) {
+    const [s, setS] = useState(initiale)
+    return (
+      <EcranContraintes saison={s} erreurs={[]}
+        modifier={(f) => setS((x) => { const y = f(x); garder(y); return y })} />
+    )
+  }
+
+  it("à trois, un match fixé montre ses trois équipes et pas d'aide", () => {
+    render(<BancFixe initiale={{ ...avecFixe(depart()), equipesParMatch: 3 }} garder={() => {}} />)
+    expect(screen.getByText("10/12/2026 : A – B – C")).toBeTruthy()
+    expect(screen.queryByText(/Équipe aide/)).toBeNull()
+    expect(screen.getByText("Ces deux équipes ne sont jamais dans un même match.")).toBeTruthy()
+  })
+
+  it("à trois, un match fixé à deux équipes propose de choisir la troisième", () => {
+    const s = { ...depart(), equipesParMatch: 3 as const, fixes: [{ id: "f1", date: "d2", equipe1: "eA", equipe2: "eB", aide: "" }] }
+    render(<BancFixe initiale={s} garder={() => {}} />)
+    expect(screen.getByText("Troisième équipe du match fixé du 10/12/2026")).toBeTruthy()
+  })
+
+  it("à deux, un match fixé à trois équipes se corrige sans être supprimé", async () => {
+    const u = userEvent.setup()
+    let derniere: Saison | null = null
+    render(<BancFixe initiale={avecFixe(depart())} garder={(s) => { derniere = s }} />)
+    await u.click(screen.getByRole("button", { name: "Retirer la troisième équipe" }))
+    expect(derniere!.fixes).toEqual([{ id: "f1", date: "d2", equipe1: "eA", equipe2: "eB", aide: "" }])
+    expect(screen.getByText("10/12/2026 : A – B")).toBeTruthy()
+  })
+})

@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "sonner"
-import { retirerEquipe, type Saison } from "@/lib/saison"
+import { equipesParMatch, retirerEquipe, type Saison } from "@/lib/saison"
 import { ErreursOnglet, MessageErreur, Section, type EcranProps } from "./commun"
 
 // Identifiant tiré au hasard : un compteur repartirait de zéro au rechargement et doublerait ceux du lien.
@@ -36,7 +36,11 @@ export function EcranEquipes({ saison: s, modifier, erreurs }: EcranProps) {
       <ErreursOnglet erreurs={erreurs} />
       <Section
         titre={`Équipes (${s.equipes.length})`}
-        aide="« Peut jouer un match bonus » : l'équipe peut jouer un match de plus pour remplir une date de réserve."
+        aide={
+          equipesParMatch(s) === 3
+            ? "« Peut jouer un match bonus » : l'équipe peut jouer un match de plus. À trois équipes par match, il faut parfois plusieurs équipes bonus pour que les places tombent juste."
+            : "« Peut jouer un match bonus » : l'équipe peut jouer un match de plus pour remplir une date de réserve."
+        }
       >
         <ul className="space-y-2">
           {s.equipes.map((e, i) => (

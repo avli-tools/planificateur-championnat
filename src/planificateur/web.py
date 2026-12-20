@@ -7,6 +7,7 @@ dictionaries the page reads directly. Never imported by the command line.
 """
 
 import datetime as dt
+import itertools
 import json
 import math
 import re
@@ -122,7 +123,11 @@ def _page_to_data(page: dict) -> tuple[dict, Index, list[list[str]]]:
         "charge_matchs": dict(page["chargeMatchs"]),
         "plafond_ecart_matchs": page["plafondEcart"],
     }
-    if not page["avecAide"]:
+    three = page.get("equipesParMatch", 2) == 3  # absent from pages before ADR 005
+    if three:
+        # No helper team at three; the page keeps its helper settings for a switch back.
+        params["equipes_par_match"] = 3
+    elif not page["avecAide"]:
         params["aides_par_equipe"] = 0
     else:
         params["charge_engagements"] = dict(page["chargeEngagements"])
@@ -155,11 +160,7 @@ def _page_to_data(page: dict) -> tuple[dict, Index, list[list[str]]]:
         "presences_imposees": by_date["joue"],
         "rencontres_interdites": [[team(a), team(b)] for a, b in page["interdites"]],
         "rencontres_imposees": [[team(a), team(b)] for a, b in page["imposees"]],
-        "matchs_fixes": [
-            {"date": date(f["date"]), "equipes": [team(f["equipe1"]), team(f["equipe2"])]}
-            | ({"aide": team(f["aide"])} if f.get("aide") else {})
-            for f in page["fixes"]
-        ],
+        "matchs_fixes": [_fixed(f, three, page["avecAide"], date, team) for f in page["fixes"]],
         "deplacements_longs": {
             venue: [team(t) for t in ids] for venue, ids in page["deplacementsLongs"].items() if ids
         },
@@ -181,6 +182,17 @@ def _page_to_data(page: dict) -> tuple[dict, Index, list[list[str]]]:
         index.date[parsed] = d["id"]
     previous = (page.get("saisonPrecedente") or {}).get("paires") or []
     return data, index, previous
+
+
+def _fixed(f: dict, three: bool, helper: bool, date: Callable, team: Callable) -> dict:
+    """A fixed match of the page: three teams and never a helper in a three-team season;
+    two teams otherwise, a left-over third one ignored (the page reports it). A helper
+    kept while the helper setting is off is hidden by the page, so it is not sent."""
+    keys = ("equipe1", "equipe2", "equipe3") if three else ("equipe1", "equipe2")
+    match = {"date": date(f["date"]), "equipes": [team(f[k]) for k in keys if f.get(k)]}
+    if f.get("aide") and helper and not three:
+        match["aide"] = team(f["aide"])
+    return match
 
 
 def season_from_page(page: dict) -> tuple[Season, Index]:
@@ -205,12 +217,23 @@ def _errors(error: ConfigError) -> list[dict]:
     ]
 
 
+def _reason(season: Season, name: str) -> str:
+    """Why an objective does not apply to the season."""
+    if name == "varier_adversaires":
+        if season.match_size == 2:
+            return "les matchs se jouent à deux, une paire ne se retrouve qu'une fois"
+        return "un seul match par équipe, aucune paire ne peut se retrouver"
+    if name.startswith("ecart_engagements") and season.match_size == 3:
+        return "pas d'équipe aide avec trois équipes par match"
+    return "sans objet : la saison n'a pas les données de cet objectif"
+
+
 def _objectives(season: Season, order: list[str]) -> list[dict]:
     answers = []
     for name in order:
         criterion = objectifs.CRITERIA[name]
         on = criterion.has_data(season)
-        reason = "" if on else "sans objet : la saison n'a pas les données de cet objectif"
+        reason = "" if on else _reason(season, name)
         answers.append({"nom": name, "actif": on, "raison": reason})
     return answers
 
@@ -243,7 +266,13 @@ def previous_pairs(text: str, label: str = "fichier choisi") -> dict:
     rows, problem = config.read_previous_csv(text, label)
     if problem:
         return {"paires": [], "erreur": problem}
-    return {"paires": [[a, b] for a, b in rows if a and b], "erreur": None}
+    pairs: dict[frozenset[str], list[str]] = {}
+    for row in rows:
+        names = [name for name in row if name]
+        for a, b in itertools.combinations(names, 2):
+            if a != b:
+                pairs.setdefault(frozenset((a, b)), [a, b])
+    return {"paires": list(pairs.values()), "erreur": None}
 
 
 # --- run ----------------------------------------------------------------------------
@@ -251,8 +280,9 @@ def previous_pairs(text: str, label: str = "fichier choisi") -> dict:
 
 def _lines(season: Season, index: Index, fixtures) -> list[dict]:
     bonus = {id(f) for f in validateur.bonus_matches(season, fixtures).values()}
-    return [
-        {
+    lines = []
+    for f in fixtures:
+        line = {
             "date": index.date.get(f.date, ""),
             "texte": format_date(f.date),
             "equipe1": index.team.get(f.team1, ""),
@@ -260,8 +290,10 @@ def _lines(season: Season, index: Index, fixtures) -> list[dict]:
             "aide": index.team.get(f.helper, "") if f.helper else "",
             "bonus": id(f) in bonus,
         }
-        for f in fixtures
-    ]
+        if f.team3 is not None:  # two-team lines stay as they were (ADR 005)
+            line["equipe3"] = index.team.get(f.team3, "")
+        lines.append(line)
+    return lines
 
 
 def _stage(stage: Stage) -> dict:
@@ -353,10 +385,11 @@ def _fixtures_from_lines(season: Season, index: Index, lines: Any) -> list:
         try:
             date = day[line["date"]]
             first, second = team[line["equipe1"]], team[line["equipe2"]]
+            third = team[line["equipe3"]] if line.get("equipe3") else None
             helper = team[line["aide"]] if line.get("aide") else None
         except (KeyError, TypeError) as exc:
             raise PageError(f"ligne inconnue de la page : {exc!r}") from exc
-        fixtures.append(Fixture(date, first, second, helper))
+        fixtures.append(Fixture(date, first, second, helper, team3=third))
     order = {d: i for i, d in enumerate(sorted(season.dates))}
     return sorted(fixtures, key=lambda f: order.get(f.date, len(order)))  # stable
 

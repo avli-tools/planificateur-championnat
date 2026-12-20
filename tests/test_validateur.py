@@ -266,3 +266,136 @@ def test_every_match_at_the_venue_needs_a_home_team():
     )
     (problem,) = check(season, NO_HELPER)
     assert "C" in problem and "D" in problem and "Salle B" in problem
+
+
+# Three-team matches (ADR 005) ----------------------------------------------------------
+
+
+def test_fixture_teams_has_two_or_three_names():
+    from conftest import trio
+
+    assert Fixture(d("01/09/2025"), "A", "B", "C").teams == ("A", "B")
+    assert trio("01/09/2025", "A", "B", "C").teams == ("A", "B", "C")
+    with pytest.raises(TypeError):
+        Fixture(d("01/09/2025"), "A", "B", None, "C")  # team3 is keyword-only
+
+
+def test_valid_three_team_schedule_passes():
+    from conftest import TRIO_VALID, trio_season
+
+    assert check(trio_season(), TRIO_VALID) == []
+
+
+def test_three_team_summary_counts_the_third_team():
+    from conftest import TRIO_VALID, trio_season
+
+    summary = summarize(trio_season(), TRIO_VALID)
+    assert [len(t.matches) for t in summary.teams] == [3] * 9
+    assert summary.teams[2].matches == [d("06/09/2025"), d("18/10/2025"), d("15/11/2025")]
+
+
+def _trio_with(index: int, **changes):
+    from conftest import TRIO_VALID
+
+    fixtures = list(TRIO_VALID)
+    fixtures[index] = replace(fixtures[index], **changes)
+    return fixtures
+
+
+@pytest.mark.parametrize(
+    ("changes", "expected"),
+    [
+        ({"team3": None}, "06/09/2025 : le match A – B a 2 équipes au lieu de 3."),
+        ({"team3": "A"}, "06/09/2025 : A figure deux fois dans le même match."),
+        ({"team3": "Z"}, "06/09/2025 : équipe inconnue « Z »."),
+        ({"helper": "D"}, "06/09/2025 : équipe aide « D » alors que les matchs à trois"),
+    ],
+)
+def test_broken_three_team_match(changes, expected):
+    from conftest import trio_season
+
+    assert any(expected in m for m in check(trio_season(), _trio_with(0, **changes)))
+
+
+def test_two_team_season_rejects_a_third_team():
+    problems = check(make_season(), with_line(0, team3="C"))
+    assert "01/09/2025 : le match A – B – C a 3 équipes au lieu de 2." in problems
+
+
+def test_same_trio_twice_is_reported_but_a_pair_may_meet_again():
+    from conftest import trio, trio_season
+
+    # A, B and C replay on 29/11 instead of A, E, I.
+    twice = _trio_with(8, team2="B", team3="C")
+    problems = check(trio_season(), twice)
+    assert "A, B et C jouent ensemble 2 fois." in problems
+    # A and B meet again, with D: not a broken rule by itself.
+    again = [*_trio_with(8, team2="B", team3="D")]
+    assert not any("ensemble" in p or "se rencontrent" in p for p in check(trio_season(), again))
+    assert trio("01/09/2025", "A", "B", "D").teams == ("A", "B", "D")
+
+
+def test_three_team_pair_rules_look_inside_each_match():
+    from conftest import TRIO_VALID, trio_season
+
+    season = trio_season(rencontres_interdites=[["C", "A"]], rencontres_imposees=[["B", "D"]])
+    problems = check(season, TRIO_VALID)
+    assert "A et C sont dans un même match alors que c'est interdit." in problems
+    assert "B et D devaient jouer dans un même match." in problems
+    met = trio_season(rencontres_imposees=[["E", "A"]])
+    assert check(met, TRIO_VALID) == []
+
+
+def test_three_team_fixed_match_compares_the_whole_trio():
+    from conftest import TRIO_VALID, trio_season
+
+    season = replace(
+        trio_season(),
+        fixed_matches=(
+            config.FixedMatch(d("06/09/2025"), ("A", "B", "C")),
+            config.FixedMatch(d("20/09/2025"), ("G", "H", "A")),
+        ),
+    )
+    assert check(season, TRIO_VALID) == ["Le match fixé G – H – A du 20/09/2025 n'y est pas."]
+
+
+def test_three_team_home_team_message_names_the_three_teams():
+    from conftest import TRIO_VALID, trio_season
+
+    season = trio_season(
+        lieux={"dates": {"20/09/2025": "Salle B"}}, equipes_du_lieu={"Salle B": ["A"]}
+    )
+    assert check(season, TRIO_VALID) == [
+        "20/09/2025 (Salle B) : le match G – H – I n'oppose aucune équipe du lieu (A)."
+    ]
+
+
+def test_three_team_score_counts_previous_pairs_and_bonus_matches():
+    from conftest import TRIO_VALID, trio_season
+
+    season = replace(
+        trio_season(),
+        previous_pairs=frozenset({frozenset("AB"), frozenset("BC"), frozenset("AI")}),
+    )
+    # A – B – C holds two previous pairs, A – E – I one.
+    assert score(season, TRIO_VALID)["nouvelles_affiches"] == 3
+
+
+def test_three_team_score_counts_repeated_pairs():
+    from conftest import TRIO_VALID, trio, trio_season
+
+    assert score(trio_season(), TRIO_VALID)["varier_adversaires"] == 0
+    # A – E – I becomes A – B – D: A–B and A–D meet twice, one repeat each.
+    changed = [*TRIO_VALID[:8], trio("29/11/2025", "A", "B", "D")]
+    assert score(trio_season(), changed)["varier_adversaires"] == 2
+    assert score(make_season(), VALID)["varier_adversaires"] == 0
+
+
+def test_three_team_extra_match_names_the_bonus_rule_without_a_reserve_date():
+    from conftest import TRIO_VALID, trio, trio_season
+
+    # A replaces I in the 20/09 trio: A plays four matches, I two.
+    fixtures = [*TRIO_VALID[:2], trio("20/09/2025", "A", "G", "H"), *TRIO_VALID[3:]]
+    problems = check(trio_season(), fixtures)
+    rule = "A joue 4 matchs au lieu de 3 : seule une équipe de « bonus »"
+    assert any(rule in p for p in problems), problems

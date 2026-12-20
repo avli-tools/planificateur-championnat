@@ -8,6 +8,7 @@ presence on an unavailable date) are reported by the diagnostic module.
 import csv
 import datetime as dt
 import io
+import itertools
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
@@ -28,6 +29,7 @@ DEFAULT_OBJECTIVES = (
     "matchs_bonus",
     "ecart_matchs",
     "ecart_matchs_equipes",
+    "varier_adversaires",
     "deplacements",
     "jours",
     "nouvelles_affiches",
@@ -58,6 +60,7 @@ _TOP_LEVEL_KEYS = (
     "saison_precedente",
 )
 _PARAMETER_KEYS = (
+    "equipes_par_match",
     "matchs_par_equipe",
     "matchs_par_date",
     "aides_par_equipe",
@@ -88,7 +91,7 @@ class ConfigError(Exception):
 @dataclass(frozen=True)
 class FixedMatch:
     date: dt.date
-    teams: tuple[str, str]
+    teams: tuple[str, ...]  # two, or three in a three-team season
     helper: str | None = None
 
 
@@ -128,6 +131,7 @@ class Season:
     home_exempt: frozenset[tuple[str, dt.date]] = field(default_factory=frozenset)
     previous_pairs: frozenset[frozenset[str]] = field(default_factory=frozenset)
     warnings: tuple[str, ...] = ()
+    match_size: int = 2  # teams per match: 2, or 3 (no helper team then)
 
     def pair(self, a: str, b: str) -> tuple[str, str]:
         """Canonical pair order: the order of declaration in ``teams``."""
@@ -186,6 +190,7 @@ class Season:
             [self.matches_on(d) for d in self.mandatory_dates],
             [self.matches_on(d) for d in self.reserve],
             played,
+            self.match_size,
         )
 
     def played_dates_range(self) -> tuple[int, int]:
@@ -195,7 +200,7 @@ class Season:
         if not self.reserve:
             return len(mandatory), len(mandatory)
         on_mandatory = sum(self.matches_on(d) for d in mandatory)
-        least, most = self.matches_range() or (-(-self.places // 2), self.places)
+        least, most = self.matches_range() or (-(-self.places // self.match_size), self.places)
         least, most = max(0, least - on_mandatory), max(0, most - on_mandatory)
         needed, held = 0, 0
         for capacity in sorted((self.matches_on(d) for d in self.reserve), reverse=True):
@@ -227,12 +232,13 @@ def match_count_range(
     mandatory: list[int],
     reserve: list[int],
     played: int | None = None,
+    match_size: int = 2,
 ) -> tuple[int, int] | None:
     """Matches to schedule: enough for every ordinary participation, at most one bonus
     participation per bonus team, and what the dates can hold. With ``played`` (the
     number of dates played, fixed by the helps), each played reserve date holds at least
     one match and at most its capacity. None when no number fits."""
-    low, high = -(-n * m // 2), (n * m + bonus) // 2
+    low, high = -(-n * m // match_size), (n * m + bonus) // match_size
     on_mandatory = sum(mandatory)
     if played is None:
         reach = on_mandatory, on_mandatory + sum(reserve)
@@ -306,6 +312,7 @@ class _Parser:
         self.sections: list[str] = []  # the section of each error
         self.section = ""  # the top-level key being read
         self.warnings: list[str] = []
+        self.size_ok = True  # False if « equipes_par_match » is wrong
         self.teams: list[str] = []
         self.dates: list[dt.date] = []
 
@@ -367,7 +374,12 @@ class _Parser:
         fixed = self._in("matchs_fixes")._parse_fixed(
             self.data.get("matchs_fixes"), capacities, params
         )
-        objectives = self._in("objectifs")._parse_objectives(self.data.get("objectifs"))
+        pairs_can_repeat = params.get("equipes_par_match") == 3 and (
+            params.get("matchs_par_equipe", 0) >= 2 or len(bonus) >= 2
+        )
+        objectives = self._in("objectifs")._parse_objectives(
+            self.data.get("objectifs"), pairs_can_repeat
+        )
         default_venue, venue_dates = self._in("lieux")._parse_venues(self.data.get("lieux"))
         venues = sorted({default_venue, *venue_dates.values()})
         long_trips = self._in("deplacements_longs")._parse_by_venue(
@@ -390,6 +402,7 @@ class _Parser:
             teams=tuple(self.teams),
             dates=tuple(sorted(capacities)),
             matches_per_team=params["matchs_par_equipe"],
+            match_size=params.get("equipes_par_match", 2),
             helps_per_team=params.get("aides_par_equipe"),
             match_load=params["charge_matchs"],
             engagement_load=params.get("charge_engagements"),
@@ -567,6 +580,21 @@ class _Parser:
             helps_key = "organisations_par_equipe"  # the name to quote in messages
 
         params: dict[str, Any] = {}
+        size_ok = True  # a wrong size would only add errors about the wrong model
+        if "equipes_par_match" in value:
+            size = value["equipes_par_match"]
+            if not _is_count(size) or size not in (2, 3):
+                size_ok = self.size_ok = False
+                self.error(f"« parametres › equipes_par_match » vaut 2 ou 3 (reçu « {size} »).")
+            else:
+                params["equipes_par_match"] = size
+        if params.get("equipes_par_match") == 3:
+            if value.get("aides_par_equipe", 0) != 0:
+                self.error(
+                    "Avec trois équipes par match, il n'y a pas d'équipe aide : retirez "
+                    f"« {helps_key} »."
+                )
+            value["aides_par_equipe"] = 0
         for key in ("matchs_par_equipe", "matchs_par_date", "aides_par_equipe"):
             raw = value.get(key, 1 if key == "matchs_par_date" else None)
             if raw is None:
@@ -599,10 +627,15 @@ class _Parser:
                 load = self._parse_load(value[key], key)
                 if load is not None:
                     params[key] = load
-            elif key == "charge_matchs" or has_helpers:
+            elif key == "charge_matchs" or (has_helpers and size_ok):
                 self.error(f"Paramètre obligatoire manquant : « parametres › {key} ».")
 
-        if len(self.teams) >= 2 and (mandatory or reserve) and "matchs_par_equipe" in params:
+        if (
+            size_ok
+            and len(self.teams) >= 2
+            and (mandatory or reserve)
+            and "matchs_par_equipe" in params
+        ):
             self._check_consistency(params, mandatory, reserve, bonus)
         return params
 
@@ -614,18 +647,19 @@ class _Parser:
         bonus: list[str],
     ) -> None:
         n, m = len(self.teams), params["matchs_par_equipe"]
+        q = params.get("equipes_par_match", 2)
         helps = params.get("aides_par_equipe")
         has_helpers = helps != 0
         places = n * m
         all_dates = {**mandatory, **reserve}
-        full, total = 2 * sum(mandatory.values()), 2 * sum(all_dates.values())
+        full, total = q * sum(mandatory.values()), q * sum(all_dates.values())
 
         short: dict[int, list[dt.date]] = {}
         for date, capacity in sorted(all_dates.items()):
-            if n < 2 * capacity + has_helpers:
+            if n < q * capacity + has_helpers:
                 short.setdefault(capacity, []).append(date)
         for capacity, dates in sorted(short.items()):
-            needed = 2 * capacity + has_helpers
+            needed = q * capacity + has_helpers
             when = (
                 f"Le {format_date(dates[0])}"
                 if len(dates) == 1
@@ -644,10 +678,18 @@ class _Parser:
                 f"les dates n'en offrent que {total}."
             )
             return
-        if places % 2 and not bonus:
+        if q == 2 and places % 2 and not bonus:
             self.error(
                 f"Le total de {n} équipes × {m} matchs = {places} places est impair : aucun "
                 "ensemble de matchs ne le remplit. Ajoutez au moins une équipe à « bonus »."
+            )
+            return
+        missing = -places % q
+        if q == 3 and missing > len(bonus):
+            self.error(
+                f"{n} équipes × {m} matchs = {places} places, pas un multiple de 3 : il faut "
+                f"au moins {missing} équipe{'s' if missing > 1 else ''} bonus, il y en a "
+                f"{len(bonus)}."
             )
             return
         if full > places + len(bonus):
@@ -683,19 +725,19 @@ class _Parser:
             )
             return
         reach = match_count_range(
-            n, m, len(bonus), list(mandatory.values()), list(reserve.values()), played
+            n, m, len(bonus), list(mandatory.values()), list(reserve.values()), played, q
         )
         if reach is None:
             self.error(
                 f"Paramètres incohérents : {n} équipes × {helps} aides = {played} dates "
-                f"jouées, qui ne peuvent pas porter les {-(-places // 2)} à "
-                f"{(places + len(bonus)) // 2} matchs à placer ({places} places, "
+                f"jouées, qui ne peuvent pas porter les {-(-places // q)} à "
+                f"{(places + len(bonus)) // q} matchs à placer ({places} places, "
                 f"{len(bonus)} équipe(s) bonus)."
             )
         elif bonus and reach[0] == reach[1]:
             self.warnings.append(
                 f"« aides_par_equipe » fixe le nombre de dates jouées à {played} : il y "
-                f"aura exactement {2 * reach[0] - places} participation(s) bonus."
+                f"aura exactement {q * reach[0] - places} participation(s) bonus."
             )
 
     def _parse_by_date(self, value: Any, section: str) -> set[tuple[str, dt.date]]:
@@ -733,6 +775,23 @@ class _Parser:
             return None
         return a, b
 
+    def _parse_teams_trio(self, value: Any, where: str) -> tuple[str, ...] | None:
+        """The three teams of a fixed match in a three-team season (ADR 005)."""
+        if not isinstance(value, list) or len(value) != 3:
+            self.error(
+                f"{where} : il faut exactement trois équipes, par exemple "
+                "[Équipe A, Équipe B, Équipe C]."
+            )
+            return None
+        teams = [self._team(name, where) for name in value]
+        if any(team is None for team in teams):
+            return None
+        for team in dict.fromkeys(teams):
+            if teams.count(team) > 1:
+                self.error(f"{where} : « {team} » figure deux fois dans ce match.")
+                return None
+        return tuple(teams)
+
     def _parse_pairs(self, value: Any, section: str) -> list[tuple[str, str]]:
         pairs = []
         for i, item in enumerate(self._list(value, section), start=1):
@@ -746,6 +805,9 @@ class _Parser:
     ) -> list[FixedMatch]:
         fixed: list[FixedMatch] = []
         has_helpers = params.get("aides_par_equipe") != 0
+        three = params.get("equipes_par_match") == 3
+        if not self.size_ok:
+            return fixed  # their number of teams cannot be judged
         warned = False
         for i, item in enumerate(self._list(value, "matchs_fixes"), start=1):
             where = f"« matchs_fixes » (n° {i})"
@@ -771,9 +833,15 @@ class _Parser:
                     "accepté, mais renommez-le."
                 )
             date = self._date(item["date"], where)
-            pair = self._parse_teams_pair(item["equipes"], where)
+            if three:
+                pair = self._parse_teams_trio(item["equipes"], where)
+            else:
+                pair = self._parse_teams_pair(item["equipes"], where)
             helper = None
             if raw_helper is not None:
+                if three:
+                    self.error(f"{where} : « aide » impossible avec trois équipes par match.")
+                    continue
                 if not has_helpers:
                     self.error(
                         f"{where} : « aide » impossible, la ligue n'a pas d'équipe aide "
@@ -790,7 +858,7 @@ class _Parser:
             for other in fixed[i + 1 :]:
                 if set(match.teams) == set(other.teams):
                     self.error(
-                        f"Le match {match.teams[0]} – {match.teams[1]} est fixé deux fois "
+                        f"Le match {' – '.join(match.teams)} est fixé deux fois "
                         f"({format_date(match.date)} et {format_date(other.date)})."
                     )
                 elif match.date == other.date and set(match.teams) & set(other.teams):
@@ -818,7 +886,7 @@ class _Parser:
                 )
         return fixed
 
-    def _parse_objectives(self, value: Any) -> tuple[str, ...]:
+    def _parse_objectives(self, value: Any, pairs_can_repeat: bool = False) -> tuple[str, ...]:
         if value is None:
             return DEFAULT_OBJECTIVES
         objectives: list[str] = []
@@ -835,6 +903,11 @@ class _Parser:
                 self.error(f"« {name} » apparaît deux fois dans « objectifs ».")
             else:
                 objectives.append(name)
+        if pairs_can_repeat and "varier_adversaires" not in objectives:
+            self.warnings.append(
+                "« varier_adversaires » n'est pas dans « objectifs » : des paires peuvent se "
+                "retrouver dans plusieurs matchs sans frein (le même trio, jamais)."
+            )
         return tuple(objectives)
 
     def _parse_venues(self, value: Any) -> tuple[str, dict[dt.date, str]]:
@@ -910,8 +983,9 @@ class _Parser:
         return pairs
 
 
-def read_previous_csv(text: str, label: str) -> tuple[list[tuple[str, str]], str | None]:
-    """The (Équipe 1, Équipe 2) rows of a previous season's CSV, or why it is unreadable.
+def read_previous_csv(text: str, label: str) -> tuple[list[tuple[str, ...]], str | None]:
+    """The teams of each match of a previous season's CSV, or why it is unreadable:
+    (Équipe 1, Équipe 2), and Équipe 3 when the line has one (ADR 005).
 
     Accepts the files this tool writes, provisional ones included, and Excel's
     ``sep=`` line. ``label`` names the file in the message.
@@ -935,26 +1009,33 @@ def read_previous_csv(text: str, label: str) -> tuple[list[tuple[str, str]], str
     reader = csv.DictReader(io.StringIO("\n".join(lines)), delimiter=";", restkey="_en_trop")
     rows = []
     for row in reader:
-        rows.append(((row.get("Équipe 1") or "").strip(), (row.get("Équipe 2") or "").strip()))
+        teams = tuple((row.get(key) or "").strip() for key in ("Équipe 1", "Équipe 2"))
+        third = (row.get("Équipe 3") or "").strip()
+        rows.append((*teams, third) if third else teams)
     return rows, None
 
 
 def previous_pairs(
-    rows: list[tuple[str, str]] | list[list[str]], teams: list[str] | tuple[str, ...]
+    rows: list[tuple[str, ...]] | list[list[str]], teams: list[str] | tuple[str, ...]
 ) -> tuple[set[frozenset[str]], list[str]]:
-    """The pairs of known teams among ``rows``, and a warning per unknown team."""
+    """The pairs of known teams among ``rows``, and a warning per unknown team.
+
+    A row is a match of two or three teams: it gives each of its pairs (ADR 005), the
+    same rule as ``lireAffiches`` in the page.
+    """
     pairs: set[frozenset[str]] = set()
     unknown: list[str] = []
     for row in rows:
-        names = [str(name).strip() for name in row]
+        names = [str(name).strip() for name in row if str(name).strip()]
         for name in names:
-            if name and name not in teams and name not in unknown:
+            if name not in teams and name not in unknown:
                 unknown.append(name)
-        if len(names) == 2 and all(n in teams for n in names) and names[0] != names[1]:
-            pairs.add(frozenset(names))
+        for a, b in itertools.combinations(names, 2):
+            if a in teams and b in teams and a != b:
+                pairs.add(frozenset((a, b)))
     warnings = []
     for name in unknown:
-        message = f"Saison précédente : équipe inconnue « {name} », ses matchs sont ignorés."
+        message = f"Saison précédente : équipe inconnue « {name} », ses rencontres sont ignorées."
         suggestion = closest(name, list(teams))
         if suggestion:
             message += f" Vouliez-vous dire « {suggestion} » ?"
@@ -966,7 +1047,10 @@ def _with_pairs(
     season: Season, forbidden: list[tuple[str, str]], required: list[tuple[str, str]]
 ) -> Season:
     """Store forbidden pairs, required pairs and fixed-match teams in canonical order."""
-    fixed = tuple(FixedMatch(m.date, season.pair(*m.teams), m.helper) for m in season.fixed_matches)
+    fixed = tuple(
+        FixedMatch(m.date, tuple(sorted(m.teams, key=season.teams.index)), m.helper)
+        for m in season.fixed_matches
+    )
     return replace(
         season,
         forbidden_pairs=frozenset(season.pair(a, b) for a, b in forbidden),

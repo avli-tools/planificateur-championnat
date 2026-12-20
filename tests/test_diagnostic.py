@@ -178,3 +178,74 @@ def test_a_loosened_load_without_answer_is_reported(monkeypatch, fast):
     diagnosis = diagnostic.diagnose(season, fast)
     assert diagnosis.structural == [] and diagnosis.structural_unknown
     assert "--temps-max" in diagnostic.report(diagnosis)
+
+
+# Three-team matches (ADR 005) ----------------------------------------------------------
+
+
+def _trio(**sections):
+    from conftest import trio_season
+
+    return trio_season(**sections)
+
+
+def test_quick_checks_on_a_feasible_three_team_season():
+    assert diagnostic.quick_checks(_trio()) == []
+
+
+def test_three_team_date_needs_three_teams_per_match():
+    season = _trio(indisponibilites={"06/09/2025": ["A", "B", "C", "D"]})
+    checks = diagnostic.quick_checks(season)
+    assert "Le 06/09/2025, seules 5 équipes sont disponibles ; il en faut 6 (trois par match)." in (
+        checks
+    )
+
+
+def test_three_team_forced_presences_count_three_places_per_match():
+    season = _trio(presences_imposees={"20/09/2025": ["A", "B", "C", "D"]})
+    checks = diagnostic.quick_checks(season)
+    assert any("4 équipes doivent jouer, mais il n'y a que 3 places" in c for c in checks)
+    assert diagnostic.quick_checks(_trio(presences_imposees={"20/09/2025": ["A", "B", "C"]})) == []
+
+
+def test_three_team_required_meetings_are_bounded_by_two_per_match():
+    # A plays three trios: up to six partners. Four required meetings are feasible.
+    four = [["A", t] for t in "BCDE"]
+    assert diagnostic.quick_checks(_trio(rencontres_imposees=four)) == []
+    seven = [["A", t] for t in "BCDEFGH"]
+    (problem,) = diagnostic.quick_checks(_trio(rencontres_imposees=seven))
+    assert problem == (
+        "A a 7 rencontres imposées, plus que ses 3 matchs à trois équipes n'en couvrent (6)."
+    )
+
+
+def test_three_team_fixed_match_with_a_forbidden_pair_inside():
+    season = _trio(
+        matchs_fixes=[{"date": "20/09/2025", "equipes": ["A", "B", "C"]}],
+        rencontres_interdites=[["C", "A"]],
+    )
+    assert diagnostic.quick_checks(season) == [
+        "Le match fixé A – B – C (20/09/2025) contient la rencontre interdite A – C."
+    ]
+
+
+def test_three_team_forced_presence_against_a_fixed_trio():
+    season = _trio(
+        matchs_fixes=[{"date": "20/09/2025", "equipes": ["A", "B", "C"]}],
+        presences_imposees={"20/09/2025": ["D"]},
+    )
+    assert diagnostic.quick_checks(season) == [
+        "D doit jouer le 20/09/2025, mais le match fixé ce jour-là est A – B – C."
+    ]
+
+
+def test_three_team_packed_dates_count_three_places_per_match():
+    season = _trio(parametres={**_trio_params(), "charge_matchs": {"maximum": 1, "jours": 29}})
+    checks = diagnostic.quick_checks(season)
+    assert any("du 06/09/2025 au 04/10/2025" in c and "demandent 12 matchs" in c for c in checks)
+
+
+def _trio_params():
+    from conftest import trio_data
+
+    return trio_data()["parametres"]

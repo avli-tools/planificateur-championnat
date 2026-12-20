@@ -66,7 +66,7 @@ def test_markdown_summary_without_venue_data_and_with_a_previous_season():
     assert "lieu à éviter" not in text
     season = replace(season, previous_pairs=frozenset({frozenset("AB")}))
     text = export.markdown(season, VALID, summarize(season, VALID))
-    assert "Affiches déjà jouées la saison précédente : 1" in text
+    assert "Rencontres déjà jouées la saison précédente : 1" in text
 
 
 def test_regenerates_a_csv_written_by_version_1(tmp_path):
@@ -152,3 +152,51 @@ def test_summary_shows_the_raw_gap_even_with_a_cap():
     season = make_season({"plafond_ecart_matchs": 10})
     text = export.markdown(season, VALID, summarize(season, VALID))
     assert "| B | 01/09/2025, 22/09/2025 | 15/09/2025 | 7 j | 21 j |" in text
+
+
+# Three-team matches (ADR 005) ----------------------------------------------------------
+
+
+def test_three_team_csv_has_a_third_team_column():
+    from conftest import TRIO_VALID, trio_season
+
+    text = export.csv_text(trio_season(), TRIO_VALID)
+    lines = text.splitlines()
+    assert lines[0] == "Date;Lieu;Équipe 1;Équipe 2;Équipe 3;Équipe aide"
+    assert lines[1] == "06/09/2025;Cazard;A;B;C;"
+
+
+def test_two_team_csv_is_unchanged():
+    assert export.csv_text(make_season(), VALID).splitlines()[0] == (
+        "Date;Lieu;Équipe 1;Équipe 2;Équipe aide"
+    )
+
+
+def test_three_team_markdown():
+    from conftest import TRIO_VALID, trio_season
+
+    season = trio_season()
+    text = export.markdown(season, TRIO_VALID, summarize(season, TRIO_VALID))
+    assert "| Date | Lieu | Équipe 1 | Équipe 2 | Équipe 3 | Équipe aide |" in text
+    assert "| sam. 06/09/2025 | Cazard | A | B | C |  |" in text
+    assert "- Rencontres répétées d'une même paire : 0" in text
+    assert "répétées" not in export.markdown(make_season(), VALID, summarize(make_season(), VALID))
+
+
+def test_three_team_bonus_match_names_the_three_teams():
+    from conftest import TRIO_VALID, trio, trio_season
+
+    season = trio_season(bonus=["A"])
+    fixtures = [*TRIO_VALID, trio("29/11/2025", "A", "B", "C")]
+    text = export.markdown(season, fixtures, summarize(season, fixtures))
+    assert "- sam. 29/11/2025, A – B – C : match bonus de A, B et C." in text
+
+
+def test_three_team_files_can_be_written_twice(tmp_path):
+    from conftest import TRIO_VALID, trio_season
+
+    season = trio_season()
+    summary = summarize(season, TRIO_VALID)
+    export.write(tmp_path, "poussins", season, TRIO_VALID, summary)
+    export.write(tmp_path, "poussins", season, TRIO_VALID, summary)
+    assert export.is_own(tmp_path / "poussins.csv")

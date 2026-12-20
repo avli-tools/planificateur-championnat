@@ -359,3 +359,154 @@ def test_bonus_is_computed_again():
 def test_check_schedule_never_raises(lines, data):
     answer = check_schedule(lines, data)
     assert set(answer) == {"erreur"} and answer["erreur"]
+
+
+def test_previous_pairs_of_a_three_team_csv():
+    text = "Date;Lieu;Équipe 1;Équipe 2;Équipe 3;Équipe aide\n01/09;Cazard;A;B;C;\n08/09;X;A;C;D;\n"
+    answer = web.previous_pairs(text)
+    assert answer["erreur"] is None
+    # The pairs of each match, each pair once.
+    assert answer["paires"] == [["A", "B"], ["A", "C"], ["B", "C"], ["A", "D"], ["C", "D"]]
+
+
+# Three-team matches (ADR 005) ----------------------------------------------------------
+
+TRIO_DAYS = ["06/09", "20/09", "04/10", "18/10", "01/11", "15/11", "29/11"]
+
+
+def trio_page(**changes) -> dict:
+    """Nine teams, three matches each, seven dates (two with two matches)."""
+    data = page(
+        equipesParMatch=3,
+        matchsParEquipe=3,
+        equipes=[{"id": f"e-{c.lower()}", "nom": c, "bonus": False} for c in "ABCDEFGHI"],
+        dates=[
+            {
+                "id": f"d-{i}",
+                "texte": f"{day}/2025",
+                "lieu": "Salle A",
+                "matchs": 2 if i in (1, 4) else 1,
+                "reserve": False,
+            }
+            for i, day in enumerate(TRIO_DAYS, start=1)
+        ],
+    )
+    data.update(copy.deepcopy(changes))
+    return data
+
+
+def _line(i: int, a: str, b: str, c: str) -> dict:
+    return {
+        "date": f"d-{i}",
+        "texte": f"{TRIO_DAYS[i - 1]}/2025",
+        "equipe1": f"e-{a}",
+        "equipe2": f"e-{b}",
+        "equipe3": f"e-{c}",
+        "aide": "",
+    }
+
+
+TRIO_LINES = [
+    _line(1, "a", "b", "c"),
+    _line(1, "d", "e", "f"),
+    _line(2, "g", "h", "i"),
+    _line(3, "b", "f", "g"),
+    _line(4, "b", "e", "h"),
+    _line(4, "c", "f", "i"),
+    _line(5, "a", "d", "g"),
+    _line(6, "c", "d", "h"),
+    _line(7, "a", "e", "i"),
+]
+
+
+def test_a_three_team_page_has_no_helper_even_if_the_helper_switch_is_on():
+    season, _ = web.season_from_page(trio_page())
+    assert season.match_size == 3
+    assert season.helps_per_team == 0
+    assert season.engagement_load is None
+
+
+def test_an_old_page_plays_in_pairs():
+    old = page()
+    assert "equipesParMatch" not in old
+    assert web.season_from_page(old)[0].match_size == 2
+
+
+def test_three_team_fixed_match_sends_three_teams_and_never_a_helper():
+    fixed = {"id": "f-1", "date": "d-2", "equipe1": "e-c", "equipe2": "e-a", "equipe3": "e-b"}
+    season, _ = web.season_from_page(trio_page(fixes=[fixed | {"aide": "e-d"}]))
+    [match] = season.fixed_matches
+    assert (match.teams, match.helper) == (("A", "B", "C"), None)
+
+
+def test_a_three_team_fixed_match_short_of_a_team_is_an_error_of_the_constraints_tab():
+    fixed = {"id": "f-1", "date": "d-2", "equipe1": "e-c", "equipe2": "e-a", "aide": ""}
+    answer = web.check(as_json(trio_page(fixes=[fixed])))
+    [error] = answer["erreurs"]
+    assert error["onglet"] == "contraintes"
+    assert "trois équipes" in error["message"]
+
+
+def test_a_two_team_page_ignores_a_left_over_third_team():
+    fixed = {"id": "f-1", "date": "d-3", "equipe1": "e-c", "equipe2": "e-e", "equipe3": "e-a"}
+    season, _ = web.season_from_page(page(fixes=[fixed]))
+    assert season.fixed_matches[0].teams == ("C", "E")
+
+
+def test_varier_adversaires_says_why_it_does_not_apply():
+    by_name = {o["nom"]: o for o in web.check(as_json(page()))["objectifs"]}
+    assert not by_name["varier_adversaires"]["actif"]
+    assert "les matchs se jouent à deux" in by_name["varier_adversaires"]["raison"]
+    # Nine teams, one match each: three dates of one match.
+    dates = [d | {"matchs": 1} for d in trio_page()["dates"][:3]]
+    single = trio_page(matchsParEquipe=1, dates=dates)
+    one = {o["nom"]: o for o in web.check(as_json(single))["objectifs"]}
+    assert "un seul match par équipe" in one["varier_adversaires"]["raison"]
+    three = {o["nom"]: o for o in web.check(as_json(trio_page()))["objectifs"]}
+    assert three["varier_adversaires"]["actif"]
+
+
+def test_an_old_page_without_the_new_objective_still_works():
+    objectives = [n for n in page()["objectifs"] if n != "varier_adversaires"]
+    answer = web.check(as_json(page(objectifs=objectives)))
+    assert answer["erreurs"] == []
+    assert "varier_adversaires" not in [o["nom"] for o in answer["objectifs"]]
+
+
+def test_check_schedule_reads_the_third_team():
+    answer = check_schedule(TRIO_LINES, trio_page())
+    assert answer["regles"] == []
+    assert answer["csv"].splitlines()[0] == "Date;Lieu;Équipe 1;Équipe 2;Équipe 3;Équipe aide"
+    assert answer["lignes"][0]["equipe3"] == "e-c"
+    assert "varier_adversaires" in answer["valeurs"]
+
+
+def test_two_team_lines_have_no_third_team():
+    assert all("equipe3" not in line for line in check_schedule(LINES)["lignes"])
+
+
+def test_the_schedule_of_a_three_team_run_breaks_no_rule():
+    events = run(trio_page(objectifs=["varier_adversaires"]))
+    lines = [e for e in events if e["type"] == "calendrier"][-1]["lignes"]
+    assert all(line["equipe3"] for line in lines)
+    assert check_schedule(lines, trio_page())["regles"] == []
+
+
+def test_a_fixed_match_helper_is_not_sent_when_the_helper_is_off():
+    fixed = {"id": "f-1", "date": "d-3", "equipe1": "e-c", "equipe2": "e-e", "aide": "e-a"}
+    sans_aide = page(fixes=[fixed], avecAide=False)
+    sans_aide.pop("aidesParEquipe", None)
+    season, _ = web.season_from_page(sans_aide)
+    assert season.fixed_matches[0].helper is None
+
+
+def test_engagement_objectives_say_there_is_no_helper_at_three():
+    by_name = {o["nom"]: o for o in web.check(as_json(trio_page()))["objectifs"]}
+    assert (
+        "pas d'équipe aide avec trois équipes par match" in by_name["ecart_engagements"]["raison"]
+    )
+
+
+def test_previous_pairs_skip_a_team_paired_with_itself():
+    csv = "Date;Lieu;Équipe 1;Équipe 2;Équipe 3;Équipe aide\n06/09/2024;Cazard;A;A;B;\n"
+    assert web.previous_pairs(csv)["paires"] == [["A", "B"]]

@@ -5,7 +5,8 @@ The model knows no objective: ``objectifs`` builds them from the building blocks
 (``play``, ``help``, ``engagement``, ``gaps``, ``ranks``), and ``memo`` shares the
 auxiliary variables between objectives.
 
-Notation: ``t`` indexes teams, ``d`` dates, ``p`` unordered pairs of teams, ``k`` ranks.
+Notation: ``t`` indexes teams, ``d`` dates, ``p`` unordered pairs of teams, ``g`` groups
+(the teams of a match: pairs, or trios in a three-team season, ADR 005), ``k`` ranks.
 """
 
 import itertools
@@ -34,30 +35,38 @@ class SeasonModel:
         self.n_teams, self.n_dates = len(teams), len(dates)
         self.days = [(date - dates[0]).days for date in dates]
         self.pairs = list(itertools.combinations(range(self.n_teams), 2))
+        # In the order of itertools.combinations: with two teams per match, the groups
+        # are the pairs, in the same order, and the model is the one of version 2.
+        self.groups = list(itertools.combinations(range(self.n_teams), season.match_size))
         self.team_index = {name: t for t, name in enumerate(teams)}
         self.date_index = {date: d for d, date in enumerate(dates)}
         self.pair_index = {pair: p for p, pair in enumerate(self.pairs)}
-        T, D, P = range(self.n_teams), range(self.n_dates), range(len(self.pairs))
+        self.group_index = {group: g for g, group in enumerate(self.groups)}
+        self.groups_of_pair = [
+            [g for g, group in enumerate(self.groups) if a in group and b in group]
+            for a, b in self.pairs
+        ]
+        T, D, G = range(self.n_teams), range(self.n_dates), range(len(self.groups))
         m = season.matches_per_team
 
-        # Decisions: a match of each pair on each date, the helper of each date, bonus.
-        self.x = {(p, d): self.new_var() for p in P for d in D}
+        # Decisions: a match of each group on each date, the helper of each date, bonus.
+        self.x = {(g, d): self.new_var() for g in G for d in D}
         self.a = {(t, d): self.new_var() for t in T for d in D} if season.has_helpers else {}
         self.bonus = {self.team_index[name]: self.new_var() for name in sorted(season.bonus)}
-        own = [[p for p, pair in enumerate(self.pairs) if t in pair] for t in T]
+        own = [[g for g, group in enumerate(self.groups) if t in group] for t in T]
 
         # jouer[t,d]: a column, not an expression (four times fewer non-zeros, ADR 002).
         self._play: dict[tuple[int, int], Lin] = {}
         for t in T:
             for d in D:
                 var = self.new_var(0, 1, integer=False)
-                self.add(var - total(self.x[p, d] for p in own[t]), 0, 0)
+                self.add(var - total(self.x[g, d] for g in own[t]), 0, 0)
                 self._play[t, d] = var
 
         # Played dates: always on a mandatory date; a reserve date may stay empty.
         self.played: list[Lin] = []
         for d, date in enumerate(dates):
-            matches = total(self.x[p, d] for p in P)
+            matches = total(self.x[g, d] for g in G)
             capacity = season.matches_on(date)
             if date not in season.reserve:
                 self.add(matches, capacity, capacity)
@@ -97,8 +106,8 @@ class SeasonModel:
             load = season.engagement_load
             if load is not None:
                 self._load(load, lambda d, t=t: self.engagement(t, d))
-        for p in P:
-            self.add(total(self.x[p, d] for d in D), -INF, 1)
+        for g in G:  # a match is played at most once; at three, pairs may meet again
+            self.add(total(self.x[g, d] for d in D), -INF, 1)
 
         # Local constraints: each holds while its "kept" variable is 1 (the constant 1
         # when it cannot be dropped).
@@ -133,6 +142,10 @@ class SeasonModel:
 
     def play(self, t: int, d: int) -> Lin:
         return self._play[t, d]
+
+    def meets(self, p: int) -> Lin:
+        """Number of matches where the pair ``p`` plays together."""
+        return total(self.x[g, d] for g in self.groups_of_pair[p] for d in range(self.n_dates))
 
     def help(self, t: int, d: int) -> Lin:
         return self.a[t, d] if self.a else Lin()
@@ -178,27 +191,28 @@ class SeasonModel:
         elif kind == "presence":
             t, d = self.team_index[item[0]], self.date_index[item[1]]
             self.add(self.play(t, d) - kept, 0, INF)
-        elif kind in ("rencontre_interdite", "rencontre_imposee"):
+        elif kind == "rencontre_interdite":
+            # One row per group of the pair: exact since a group plays at most once, and
+            # the pair is really free once dropped (ADR 005, no big M).
             p = self.pair_index[self.team_index[item[0]], self.team_index[item[1]]]
-            meetings = total(self.x[p, d] for d in D)
-            if kind == "rencontre_interdite":
-                self.add(meetings + kept, -INF, 1)
-            else:
-                self.add(meetings - kept, 0, INF)
+            for g in self.groups_of_pair[p]:
+                self.add(total(self.x[g, d] for d in D) + kept, -INF, 1)
+        elif kind == "rencontre_imposee":
+            p = self.pair_index[self.team_index[item[0]], self.team_index[item[1]]]
+            self.add(self.meets(p) - kept, 0, INF)
         elif kind == "match_fixe":
-            a, b = item.teams
-            p = self.pair_index[self.team_index[a], self.team_index[b]]
+            g = self.group_index[tuple(sorted(self.team_index[name] for name in item.teams))]
             d = self.date_index[item.date]
-            self.add(self.x[p, d] - kept, 0, INF)
+            self.add(self.x[g, d] - kept, 0, INF)
             if item.helper:
                 self.add(self.help(self.team_index[item.helper], d) - kept, 0, INF)
         elif kind == "equipe_du_lieu":
             venue, date = item
             d = self.date_index[date]
             home = {self.team_index[name] for name in self.season.home_teams[venue]}
-            for p, pair in enumerate(self.pairs):
-                if not home & set(pair):
-                    self.add(self.x[p, d] + kept, -INF, 1)
+            for g, group in enumerate(self.groups):
+                if not home & set(group):
+                    self.add(self.x[g, d] + kept, -INF, 1)
         else:
             raise ValueError(f"Contrainte locale inconnue : {kind}")
 
@@ -368,9 +382,11 @@ class SeasonModel:
                 helper = next(
                     (season.teams[t] for t in range(self.n_teams) if on(self.a[t, d])), None
                 )
-            for p, (a, b) in enumerate(self.pairs):
-                if on(self.x[p, d]):
-                    result.append(Fixture(date, season.teams[a], season.teams[b], helper))
+            for g, group in enumerate(self.groups):
+                if on(self.x[g, d]):
+                    names = [season.teams[t] for t in group]
+                    third = names[2] if len(names) > 2 else None
+                    result.append(Fixture(date, names[0], names[1], helper, team3=third))
         return result
 
     def dropped(self) -> list[SoftConstraint]:

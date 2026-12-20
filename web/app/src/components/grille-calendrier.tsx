@@ -4,7 +4,7 @@
 import { Lock } from "lucide-react"
 import { memo, useEffect, useState } from "react"
 import { etiquetteCase, type CaseCalendrier, type RegleSituee } from "@/calcul/grille"
-import { jourSemaine, type Saison } from "@/lib/saison"
+import { aideEffective, jourSemaine, type Saison } from "@/lib/saison"
 import { CASE_VISIBLE, useGrilleClavier } from "./grille-clavier"
 
 export type GrilleCalendrierProps = {
@@ -102,14 +102,14 @@ function Grille({
 
   return (
     <div className="space-y-2">
-      <Legende avecAide={s.avecAide} />
+      <Legende avecAide={aideEffective(s)} />
       <div className="overflow-x-auto rounded-lg border border-border md:max-h-[36rem] md:overflow-auto">
         <p id="calendrier-mode-emploi" className="sr-only">
           Une ligne par équipe, une colonne par date. Les flèches déplacent d'une case, Début et Fin vont au bout de la
           ligne, Page précédente et Page suivante au bout de la colonne.
           {lecture
             ? " La grille se met à jour pendant le calcul."
-            : s.avecAide
+            : aideEffective(s)
               ? " Entrée choisit un match ou une équipe aide, puis une autre case le déplace, l'échange ou le change ; Échap annule."
               : " Entrée choisit un match, puis une autre case le déplace ou l'échange ; Échap annule."}
         </p>

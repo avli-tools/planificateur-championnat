@@ -2,10 +2,10 @@
 // qui le transforment. Les règles restent au validateur Python ; ici, on ne fait que
 // déplacer des matchs et des équipes aides, et décrire les cases.
 
-import { formaterDate, jourSemaine, lireDate, valider, type Saison } from "@/lib/saison"
+import { aideEffective, equipesDuFixe, equipesParMatch, formaterDate, jourSemaine, lireDate, valider, type Saison } from "@/lib/saison"
 import type { LigneCalendrier, RegleSituee } from "./evenements"
 
-/** Un match : sa date et ses équipes (deux aujourd'hui, trois plus tard, ADR 005). */
+/** Un match : sa date et ses équipes (deux, ou trois dans une saison à trois, ADR 005). */
 export type Match = { date: string; equipes: string[] }
 /** Le validateur n'admet qu'une équipe aide par date : elle appartient à la date. */
 export type Planning = { matchs: Match[]; aides: Record<string, string> }
@@ -13,7 +13,7 @@ export type { RegleSituee }
 
 /** La seule fonction qui lit les équipes d'une ligne. */
 export function equipesDe(l: LigneCalendrier): string[] {
-  return [l.equipe1, l.equipe2]
+  return l.equipe3 ? [l.equipe1, l.equipe2, l.equipe3] : [l.equipe1, l.equipe2]
 }
 
 export function cleMatch(m: Match): string {
@@ -42,6 +42,8 @@ export function lignesDe(p: Planning, s: Saison): LigneCalendrier[] {
       texte: s.dates.find((d) => d.id === m.date)?.texte ?? "",
       equipe1: m.equipes[0] ?? "",
       equipe2: m.equipes[1] ?? "",
+      // Une ligne à deux n'a pas de clé equipe3 : ses empreintes restent les mêmes.
+      ...(m.equipes.length > 2 ? { equipe3: m.equipes[2] } : {}),
       aide: p.aides[m.date] ?? "",
       bonus: false,
     }))
@@ -109,6 +111,10 @@ export type CaseCalendrier = {
   regles: number[] // indices dans la liste des règles cassées
 }
 
+function memesEquipes(a: string[], b: string[]): boolean {
+  return a.length === b.length && b.every((x) => a.includes(x))
+}
+
 /** Les cases de la grille, par clé `equipe|date`. `bonus` : clés des matchs bonus. */
 export function casesCalendrier(
   s: Saison,
@@ -121,13 +127,13 @@ export function casesCalendrier(
   for (const e of s.equipes) {
     for (const d of s.dates) {
       const matchs = p.matchs.filter((m) => m.date === d.id && m.equipes.includes(e.id))
-      const aide = s.avecAide && jouees.has(d.id) && p.aides[d.id] === e.id
+      const aide = aideEffective(s) && jouees.has(d.id) && p.aides[d.id] === e.id
       const lettres = matchs.length > 1 ? "J2" : matchs.length ? (aide ? "JA" : "J") : aide ? "A" : ""
       const fixe = s.fixes.some(
         (f) =>
           f.date === d.id &&
           ((f.aide === e.id && aide) ||
-            matchs.some((m) => m.equipes.length === 2 && [f.equipe1, f.equipe2].every((x) => m.equipes.includes(x)))),
+            matchs.some((m) => memesEquipes(m.equipes, equipesDuFixe(f)))),
       )
       cases.set(`${e.id}|${d.id}`, {
         equipe: e.id,
@@ -181,6 +187,7 @@ export function saisonDeReference(
   const ids = (s: Saison) => s.equipes.map((e) => e.id).sort().join("|")
   if (ids(calcul) !== ids(actuelle)) return "calcul"
   if (calcul.matchsParEquipe !== actuelle.matchsParEquipe) return "calcul"
+  if (equipesParMatch(calcul) !== equipesParMatch(actuelle)) return "calcul"
   const jourDe = (s: Saison, id: string) => {
     const d = s.dates.find((x) => x.id === id)
     const t = d && lireDate(d.texte)

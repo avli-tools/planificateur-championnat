@@ -84,3 +84,51 @@ def bonus_season(**sections) -> config.Season:
     return make_season(
         {"charge_matchs": {"maximum": 3, "jours": 31}}, dates_de_reserve=RESERVE, **sections
     )
+
+
+# Seven dates, two of them with two matches: nine matches in all.
+TRIO_DATES = [
+    {"06/09/2025": 2},
+    "20/09/2025",
+    "04/10/2025",
+    {"18/10/2025": 2},
+    "01/11/2025",
+    "15/11/2025",
+    "29/11/2025",
+]
+
+
+def trio_data(teams=9, dates=None, matches=3):
+    """Three-team matches (Poussins): nine teams, three matches each, no helper team."""
+    data = make_data(
+        {"equipes_par_match": 3, "matchs_par_equipe": matches},
+        equipes=[chr(ord("A") + i) for i in range(teams)],
+        dates=dates or TRIO_DATES,
+    )
+    del data["parametres"]["charge_engagements"]
+    return data
+
+
+def trio(date: str, a: str, b: str, c: str) -> Fixture:
+    return Fixture(d(date), a, b, None, team3=c)
+
+
+# A valid schedule for trio_season(): the lines of three parallel classes of the affine
+# plane of order 3, so no pair meets twice; no team plays three dates in 28 days.
+TRIO_VALID = [
+    trio("06/09/2025", "A", "B", "C"),
+    trio("06/09/2025", "D", "E", "F"),
+    trio("20/09/2025", "G", "H", "I"),
+    trio("04/10/2025", "B", "F", "G"),
+    trio("18/10/2025", "B", "E", "H"),
+    trio("18/10/2025", "C", "F", "I"),
+    trio("01/11/2025", "A", "D", "G"),
+    trio("15/11/2025", "C", "D", "H"),
+    trio("29/11/2025", "A", "E", "I"),
+]
+
+
+def trio_season(**sections) -> config.Season:
+    data = trio_data()
+    data.update(sections)
+    return config.parse(data)

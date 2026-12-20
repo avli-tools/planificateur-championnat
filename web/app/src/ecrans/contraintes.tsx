@@ -4,7 +4,7 @@ import { CASE_VISIBLE, useGrilleClavier } from "@/components/grille-clavier"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { jourSemaine, type EtatCase, type Saison } from "@/lib/saison"
+import { aideEffective, equipesDuFixe, equipesParMatch, jourSemaine, type EtatCase, type MatchFixe, type Saison } from "@/lib/saison"
 import { ErreursOnglet, Section, type EcranProps } from "./commun"
 
 const SUIVANT: Record<string, EtatCase | undefined> = { "": "indisponible", indisponible: "joue", joue: undefined }
@@ -140,10 +140,17 @@ function Paires({ titre, aide, champ, saison: s, modifier }: {
   )
 }
 
+const FIXE_VIDE = { date: "", equipe1: "", equipe2: "", equipe3: "", aide: "" }
+
 export function EcranContraintes({ saison: s, modifier, erreurs }: EcranProps) {
-  const [fixe, setFixe] = useState({ date: "", equipe1: "", equipe2: "", aide: "" })
+  const [fixe, setFixe] = useState(FIXE_VIDE)
   const nom = (id: string) => s.equipes.find((e) => e.id === id)?.nom ?? ""
   const texteDate = (id: string) => s.dates.find((d) => d.id === id)?.texte ?? ""
+  const aTrois = equipesParMatch(s) === 3
+  const aide = aideEffective(s)
+  const changerFixe = (id: string, change: (f: MatchFixe) => MatchFixe) =>
+    modifier((z) => ({ ...z, fixes: z.fixes.map((y) => (y.id === id ? change(y) : y)) }))
+  const complet = fixe.date && fixe.equipe1 && fixe.equipe2 && (!aTrois || fixe.equipe3)
   return (
     <div className="space-y-6">
       <ErreursOnglet erreurs={erreurs} />
@@ -158,23 +165,44 @@ export function EcranContraintes({ saison: s, modifier, erreurs }: EcranProps) {
       >
         <Grille saison={s} modifier={modifier} />
       </Section>
-      <Paires titre="Rencontres interdites" aide="Ces deux équipes ne s'affrontent pas." champ="interdites" saison={s} modifier={modifier} />
-      <Paires titre="Rencontres imposées" aide="Ces deux équipes s'affrontent une fois ; l'outil choisit la date." champ="imposees" saison={s} modifier={modifier} />
+      <Paires titre="Rencontres interdites"
+        aide={aTrois ? "Ces deux équipes ne sont jamais dans un même match." : "Ces deux équipes ne s'affrontent pas."}
+        champ="interdites" saison={s} modifier={modifier} />
+      <Paires titre="Rencontres imposées"
+        aide={aTrois
+          ? "Ces deux équipes jouent au moins une fois dans un même match ; l'outil choisit la date et la troisième équipe."
+          : "Ces deux équipes s'affrontent une fois ; l'outil choisit la date."}
+        champ="imposees" saison={s} modifier={modifier} />
       <Section titre="Matchs fixés" aide="Décidés à l'avance, repris tels quels.">
         {s.fixes.length > 0 && (
           <ul className="space-y-1">
-            {s.fixes.map((f) => (
-              <li key={f.id} className="flex items-center gap-2">
-                <span>
-                  {texteDate(f.date)} : {nom(f.equipe1)} – {nom(f.equipe2)}
-                  {f.aide && `, aide : ${nom(f.aide)}`}
-                </span>
-                <Button variant="ghost" size="icon-lg" aria-label={`Retirer le match fixé du ${texteDate(f.date)}`}
-                  onClick={() => modifier((z) => ({ ...z, fixes: z.fixes.filter((y) => y.id !== f.id) }))}>
-                  <Trash2 aria-hidden />
-                </Button>
-              </li>
-            ))}
+            {s.fixes.map((f) => {
+              return (
+                <li key={f.id} className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span>
+                      {texteDate(f.date)} : {equipesDuFixe(f).map(nom).join(" – ")}
+                      {aide && f.aide && `, aide : ${nom(f.aide)}`}
+                    </span>
+                    <Button variant="ghost" size="icon-lg" aria-label={`Retirer le match fixé du ${texteDate(f.date)}`}
+                      onClick={() => modifier((z) => ({ ...z, fixes: z.fixes.filter((y) => y.id !== f.id) }))}>
+                      <Trash2 aria-hidden />
+                    </Button>
+                  </div>
+                  {aTrois && !f.equipe3 && (
+                    <ChoixEquipe id={`${f.id}-3`} libelle={`Troisième équipe du match fixé du ${texteDate(f.date)}`} valeur=""
+                      options={s.equipes.filter((e) => !equipesDuFixe(f).includes(e.id))}
+                      onChange={(v) => changerFixe(f.id, (y) => ({ ...y, equipe3: v }))} />
+                  )}
+                  {!aTrois && f.equipe3 && (
+                    <Button variant="outline" size="lg"
+                      onClick={() => changerFixe(f.id, (y) => { const z = { ...y }; delete z.equipe3; return z })}>
+                      Retirer la troisième équipe
+                    </Button>
+                  )}
+                </li>
+              )
+            })}
           </ul>
         )}
         <div className="flex flex-wrap items-end gap-3">
@@ -184,15 +212,22 @@ export function EcranContraintes({ saison: s, modifier, erreurs }: EcranProps) {
             onChange={(v) => setFixe({ ...fixe, equipe1: v })} />
           <ChoixEquipe id="fixe-2" libelle="Équipe 2" valeur={fixe.equipe2} options={s.equipes.filter((e) => e.id !== fixe.equipe1)}
             onChange={(v) => setFixe({ ...fixe, equipe2: v })} />
-          {s.avecAide && (
+          {aTrois && (
+            <ChoixEquipe id="fixe-3" libelle="Équipe 3" valeur={fixe.equipe3}
+              options={s.equipes.filter((e) => e.id !== fixe.equipe1 && e.id !== fixe.equipe2)}
+              onChange={(v) => setFixe({ ...fixe, equipe3: v })} />
+          )}
+          {aide && (
             <ChoixEquipe id="fixe-aide" libelle="Équipe aide (facultatif)" valeur={fixe.aide} vide="Au choix de l'outil"
               options={s.equipes.filter((e) => e.id !== fixe.equipe1 && e.id !== fixe.equipe2)}
               onChange={(v) => setFixe({ ...fixe, aide: v })} />
           )}
-          <Button variant="outline" size="lg" disabled={!fixe.date || !fixe.equipe1 || !fixe.equipe2}
+          <Button variant="outline" size="lg" disabled={!complet}
             onClick={() => {
-              modifier((z) => ({ ...z, fixes: [...z.fixes, { id: `f${Date.now()}`, ...fixe }] }))
-              setFixe({ date: "", equipe1: "", equipe2: "", aide: "" })
+              const { equipe3, aide: choisie, ...base } = fixe
+              const nouveau: MatchFixe = { id: `f${Date.now()}`, ...base, aide: aide ? choisie : "", ...(aTrois ? { equipe3 } : {}) }
+              modifier((z) => ({ ...z, fixes: [...z.fixes, nouveau] }))
+              setFixe(FIXE_VIDE)
             }}>
             Fixer ce match
           </Button>

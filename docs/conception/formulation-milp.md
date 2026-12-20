@@ -209,3 +209,30 @@ jouée, `b[t]` le match bonus de l'équipe `t` (seulement si `t` est dans
 - Vérifications rapides : `min_d = max(0, ⌈n·m/2⌉ − capacité des autres
   dates)`, et la règle des équipes du lieu compare les équipes de la liste
   disponibles à `min_d`, pas à la capacité de la date.
+
+## Matchs à trois équipes (ADR 005)
+
+Avec `q` équipes par match (2, ou 3 pour les Poussins), la variable de décision
+porte sur un groupe : `x[g,d]`, où `g` parcourt les combinaisons de `q` équipes
+dans l'ordre de `itertools.combinations`. À deux, les groupes sont les paires,
+dans le même ordre : le modèle est celui décrit plus haut, et un test compare
+son empreinte complète (colonnes, bornes, coefficients, ordre) à celle d'avant
+le changement.
+
+- `jouer[t,d] = Σ_{g∋t} x[g,d]`, capacité `Σ_g x[g,d]`, et `Σ_d x[g,d] ≤ 1` : un
+  même trio ne joue jamais deux fois ; une paire peut revenir avec une autre
+  troisième équipe.
+- `meets(p) = Σ_{g ⊇ p} Σ_d x[g,d]`, le nombre de matchs où la paire `p` est
+  ensemble.
+- Rencontre interdite : une ligne par groupe de la paire,
+  `Σ_d x[g,d] + k ≤ 1`. Exacte parce que chaque groupe joue au plus une fois ;
+  levée, la paire est libre. Toujours aucune big-M.
+- Rencontre imposée : `meets(p) ≥ k`. Match fixé : `x[g,d] ≥ k` pour le trio.
+- Pas d'équipe aide à trois.
+- Nombre de matchs : `⌈n·m/q⌉ ≤ U ≤ ⌊(n·m + |bonus|)/q⌋`. Les vérifications
+  comptent `q × capacité` places par date.
+- **Varier les adversaires** : `r[p] ≥ meets(p) − 1`, `r[p]` continue sur
+  `[0, m]`, minimiser `Σ_p r[p]`. Une variable binaire interdirait en cachette
+  qu'une paire se retrouve trois fois.
+- **Nouvelles affiches** : `Σ_{p ∈ précédentes} meets(p)`, égal à l'expression
+  d'avant à deux.

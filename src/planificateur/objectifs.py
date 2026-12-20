@@ -81,11 +81,35 @@ def _repeated_pairs(model: "SeasonModel") -> Lin:
     season = model.season
     index = model.team_index
     return total(
-        model.x[model.pair_index[tuple(sorted(index[name] for name in pair))], d]
+        model.meets(model.pair_index[tuple(sorted(index[name] for name in pair))])
         for pair in season.previous_pairs
         if all(name in index for name in pair)
-        for d in range(model.n_dates)
     )
+
+
+def _repeats(model: "SeasonModel") -> Lin:
+    """Σ_p r[p], r[p] ≥ meets(p) − 1: the repeated meetings of each pair (ADR 005).
+
+    r[p] is continuous on [0, m] (a pair of bonus teams meets at most m + 1 times): left
+    to ``new_var``'s default bounds, it would be binary and silently forbid a pair to
+    meet three times. The minimization makes it integral.
+    """
+
+    def build() -> Lin:
+        m = model.season.matches_per_team
+        repeats = []
+        for p in range(len(model.pairs)):
+            r = model.new_var(0, m, integer=False)
+            model.add(r - model.meets(p), -1, float("inf"))
+            repeats.append(r)
+        return total(repeats)
+
+    return model.memo("varier_adversaires", build)
+
+
+def _pairs_can_meet_again(season: Season) -> bool:
+    """Three-team matches, and a team playing at least twice (two bonus teams suffice)."""
+    return season.match_size == 3 and (season.matches_per_team >= 2 or len(season.bonus) >= 2)
 
 
 def _has_gap(season: Season) -> bool:
@@ -117,6 +141,13 @@ CRITERIA: dict[str, Criterion] = {
             _gaps("matchs", per_team=True),
         ),
         Criterion(
+            "varier_adversaires",
+            "Rencontres répétées d'une même paire",
+            False,
+            _pairs_can_meet_again,
+            _repeats,
+        ),
+        Criterion(
             "deplacements",
             "Engagements dans un lieu à éviter",
             False,
@@ -132,7 +163,7 @@ CRITERIA: dict[str, Criterion] = {
         ),
         Criterion(
             "nouvelles_affiches",
-            "Affiches déjà jouées la saison précédente",
+            "Rencontres déjà jouées la saison précédente",
             False,
             lambda season: bool(season.previous_pairs),
             _repeated_pairs,

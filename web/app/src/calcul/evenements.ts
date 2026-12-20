@@ -17,6 +17,7 @@ export type LigneCalendrier = {
   texte: string // JJ/MM/AAAA
   equipe1: string
   equipe2: string
+  equipe3?: string // seulement pour un match à trois (ADR 005)
   aide: string
   bonus: boolean
 }

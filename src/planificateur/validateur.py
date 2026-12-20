@@ -76,8 +76,8 @@ def regularity(season: Season, played: list[dt.date]) -> float:
 def summarize(season: Season, fixtures: list[Fixture]) -> Summary:
     matches, helped = defaultdict(set), defaultdict(set)
     for f in fixtures:
-        matches[f.team1].add(f.date)
-        matches[f.team2].add(f.date)
+        for team in f.teams:
+            matches[team].add(f.date)
         if f.helper is not None:
             helped[f.helper].add(f.date)
 
@@ -102,7 +102,7 @@ def bonus_matches(season: Season, fixtures: list[Fixture]) -> dict[str, Fixture]
     """The bonus match of each team playing one more match: its last one, by date."""
     result = {}
     for team in season.teams:
-        own = sorted((f for f in fixtures if team in (f.team1, f.team2)), key=lambda f: f.date)
+        own = sorted((f for f in fixtures if team in f.teams), key=lambda f: f.date)
         if len(own) > season.matches_per_team:
             result[team] = own[-1]
     return result
@@ -137,16 +137,27 @@ def violations(season: Season, fixtures: list[Fixture]) -> list[Violation]:
     by_date: dict[dt.date, list[Fixture]] = defaultdict(list)
     m = season.matches_per_team
 
+    size = season.match_size
     for f in fixtures:
         when = format_date(f.date)
-        for name in (f.team1, f.team2, f.helper):
+        for name in (*f.teams, f.helper):
             if name is not None and name not in known:
                 add(f"{when} : équipe inconnue « {name} ».", [name], [f.date])
         if f.date not in season.dates:
             add(f"{when} : cette date ne fait pas partie de la saison.", [], [f.date])
-        if f.team1 == f.team2:
+        if len(f.teams) != size:
+            add(
+                f"{when} : le match {_names(f.teams)} a {len(f.teams)} équipes au lieu de {size}.",
+                f.teams,
+                [f.date],
+            )
+        if len(f.teams) == 2 and f.team1 == f.team2:
             add(f"{when} : {f.team1} joue contre elle-même.", [f.team1], [f.date])
-        if f.helper is not None and f.helper in (f.team1, f.team2):
+        elif len(f.teams) > 2:
+            for team, count in Counter(f.teams).items():
+                if count > 1:
+                    add(f"{when} : {team} figure deux fois dans le même match.", [team], [f.date])
+        if f.helper is not None and f.helper in f.teams:
             add(f"{when} : {f.helper} aide et joue le même soir.", [f.helper], [f.date])
         by_date[f.date].append(f)
 
@@ -163,9 +174,13 @@ def violations(season: Season, fixtures: list[Fixture]) -> list[Violation]:
         if not season.has_helpers:
             if helpers - {None}:
                 names = sorted(helpers - {None})
+                why = (
+                    "la ligue n'en a pas (« aides_par_equipe: 0 »)"
+                    if size == 2
+                    else "les matchs à trois équipes n'en ont pas"
+                )
                 add(
-                    f"{when} : équipe aide « {', '.join(names)} » alors que la ligue n'en a pas "
-                    "(« aides_par_equipe: 0 »).",
+                    f"{when} : équipe aide « {', '.join(names)} » alors que {why}.",
                     names,
                     [date],
                 )
@@ -173,14 +188,14 @@ def violations(season: Season, fixtures: list[Fixture]) -> list[Violation]:
             add(f"{when} : pas d'équipe aide.", [], [date])
         elif len(helpers) > 1:
             add(f"{when} : plusieurs équipes aides.", [], [date])
-        players = Counter(team for f in day for team in (f.team1, f.team2))
+        players = Counter(team for f in day for team in set(f.teams))
         for team, count in players.items():
             if count > 1:
                 add(f"{when} : {team} joue {count} matchs.", [team], [date])
         # A helper playing another match of the same date (one in its own match is
         # already reported above).
         for team in sorted((helpers - {None}) & set(players)):
-            if any(f.helper == team and team not in (f.team1, f.team2) for f in day):
+            if any(f.helper == team and team not in f.teams for f in day):
                 add(f"{when} : {team} aide et joue le même soir.", [team], [date])
 
     # Every match at a venue with home teams needs one of them.
@@ -188,34 +203,44 @@ def violations(season: Season, fixtures: list[Fixture]) -> list[Violation]:
     for f in fixtures:
         venue = season.venue(f.date)
         exempt = (venue, f.date) in season.home_exempt
-        if venue in home and not exempt and not home[venue] & {f.team1, f.team2}:
+        if venue in home and not exempt and not home[venue] & set(f.teams):
             add(
-                f"{format_date(f.date)} ({venue}) : le match {f.team1} – {f.team2} "
+                f"{format_date(f.date)} ({venue}) : le match {_names(f.teams)} "
                 f"n'oppose aucune équipe du lieu ({', '.join(sorted(home[venue]))}).",
-                [f.team1, f.team2],
+                f.teams,
                 [f.date],
             )
 
-    # Pairs meet at most once; forbidden pairs never; required pairs once.
-    meetings = Counter(frozenset((f.team1, f.team2)) for f in fixtures)
+    # A match (a pair, or a trio) is played at most once; forbidden pairs are never in
+    # the same match, required pairs at least once (ADR 005: pairs inside a trio count).
+    def ordered(group: frozenset) -> list[str]:
+        return sorted(group, key=season.teams.index) if group <= known else sorted(group)
 
     def met(pair: frozenset) -> list[dt.date]:
-        return sorted(f.date for f in fixtures if frozenset((f.team1, f.team2)) == pair)
+        return sorted(f.date for f in fixtures if pair <= set(f.teams))
 
-    for pair, count in meetings.items():
-        if len(pair) < 2:
-            continue  # a team against itself, already reported above
-        a, b = sorted(pair, key=season.teams.index) if pair <= known else sorted(pair)
-        if count > 1:
-            add(f"{a} et {b} se rencontrent {count} fois.", [a, b], met(pair))
+    meetings = Counter(
+        frozenset(p) for f in fixtures for p in itertools.combinations(set(f.teams), 2)
+    )
+    groups = Counter(frozenset(f.teams) for f in fixtures)
+    for group, count in groups.items():
+        if count < 2 or len(group) != size:
+            continue  # a team twice in its match, already reported above
+        names = ordered(group)
+        dates = sorted(f.date for f in fixtures if frozenset(f.teams) == group)
+        if size == 2:
+            add(f"{names[0]} et {names[1]} se rencontrent {count} fois.", names, dates)
+        else:
+            together = ", ".join(names[:-1]) + f" et {names[-1]}"
+            add(f"{together} jouent ensemble {count} fois.", names, dates)
     for a, b in sorted(season.forbidden_pairs):
         if meetings[frozenset((a, b))]:
-            add(
-                f"{a} et {b} s'affrontent alors que c'est interdit.", [a, b], met(frozenset((a, b)))
-            )
+            verb = "s'affrontent" if size == 2 else "sont dans un même match"
+            add(f"{a} et {b} {verb} alors que c'est interdit.", [a, b], met(frozenset((a, b))))
     for a, b in sorted(season.required_pairs):
         if not meetings[frozenset((a, b))]:
-            add(f"{a} et {b} devaient s'affronter.", [a, b])
+            verb = "s'affronter" if size == 2 else "jouer dans un même match"
+            add(f"{a} et {b} devaient {verb}.", [a, b])
 
     summary = summarize(season, fixtures)
     dates_played = len({f.date for f in fixtures})
@@ -224,7 +249,7 @@ def violations(season: Season, fixtures: list[Fixture]) -> list[Violation]:
         count = len(t.matches)
         allowed = (m, m + 1) if t.team in season.bonus else (m,)
         if count not in allowed:
-            if count == m + 1 and season.has_reserve:
+            if count == m + 1 and (season.has_reserve or season.match_size == 3):
                 add(
                     f"{t.team} joue {count} matchs au lieu de {m} : seule une équipe de "
                     "« bonus » peut jouer un match de plus.",
@@ -266,12 +291,11 @@ def violations(season: Season, fixtures: list[Fixture]) -> list[Violation]:
                 add(f"{name} devait jouer le {format_date(date)}.", [name], [date])
 
     for fixed in season.fixed_matches:
-        a, b = fixed.teams
         day = by_date.get(fixed.date, [])
-        if not any({f.team1, f.team2} == {a, b} for f in day):
+        if not any(set(f.teams) == set(fixed.teams) for f in day):
             add(
-                f"Le match fixé {a} – {b} du {format_date(fixed.date)} n'y est pas.",
-                [a, b],
+                f"Le match fixé {_names(fixed.teams)} du {format_date(fixed.date)} n'y est pas.",
+                fixed.teams,
                 [fixed.date],
             )
         if fixed.helper and not any(f.helper == fixed.helper for f in day):
@@ -282,6 +306,11 @@ def violations(season: Season, fixtures: list[Fixture]) -> list[Violation]:
             )
 
     return problems
+
+
+def _names(teams) -> str:
+    """« A – B », or « A – B – C »."""
+    return " – ".join(teams)
 
 
 def capped_match_gaps(season: Season, summary: Summary) -> list[int]:
@@ -319,8 +348,16 @@ def score(season: Season, fixtures: list[Fixture]) -> dict[str, float]:
         "ecart_matchs_equipes": sum(match_gaps),
         "deplacements": trips,
         "jours": days,
+        "varier_adversaires": sum(
+            max(0, count - 1)
+            for count in Counter(
+                frozenset(p) for f in fixtures for p in itertools.combinations(set(f.teams), 2)
+            ).values()
+        ),
         "nouvelles_affiches": sum(
-            frozenset((f.team1, f.team2)) in season.previous_pairs for f in fixtures
+            frozenset(p) in season.previous_pairs
+            for f in fixtures
+            for p in itertools.combinations(set(f.teams), 2)
         ),
         "regularite": summary.regularity,
         "ecart_engagements": min(gaps, default=season.length_days),

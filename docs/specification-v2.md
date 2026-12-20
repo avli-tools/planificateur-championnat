@@ -336,3 +336,21 @@ bonus: [Béthusy, Préverenges]   # facultatif : au plus un match de plus chacun
 - Toutes les contraintes obligatoires existantes, le diagnostic, la
   vérification indépendante, l'option `--solveur`.
 - Les deux solveurs donnent les mêmes valeurs sur les petits cas prouvés.
+
+## Matchs à trois équipes (ADR 005)
+
+`parametres › equipes_par_match: 3` fait jouer toute la saison à trois équipes
+par match (2 par défaut). Ce qui change, détaillé dans
+`docs/conception/adr-005-matchs-a-trois.md` :
+
+- jamais d'équipe aide ; `aides_par_equipe` absent vaut 0, toute autre valeur
+  est une erreur, et `charge_engagements` n'est pas demandé ;
+- les places se comptent par trois : il faut `3 × matchs` équipes par date, et
+  `équipes × matchs_par_equipe + participations bonus` doit être un multiple de
+  3 (au lieu de pair) ;
+- un même trio ne joue jamais deux fois ; une paire peut se retrouver, ce que
+  l'objectif `varier_adversaires` limite ;
+- rencontres interdites et imposées restent des paires : jamais dans un même
+  match, ou au moins une fois dans un même match ;
+- un match fixé porte sur trois équipes ;
+- les exports gagnent une colonne « Équipe 3 ».

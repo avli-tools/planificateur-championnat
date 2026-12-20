@@ -242,3 +242,49 @@ describe("direct et heures", () => {
     expect(heureLisible(new Date(2026, 11, 20, 9, 5))).toBe("9 h 05")
   })
 })
+
+// Matchs à trois équipes (ADR 005) -------------------------------------------------------
+
+const trio = (): Saison => ({
+  ...saison(),
+  equipesParMatch: 3,
+  equipes: ["A", "B", "C", "D", "E", "F"].map((n) => ({ id: `e${n}`, nom: n, bonus: false })),
+  fixes: [{ id: "f1", date: "d1", equipe1: "eC", equipe2: "eA", equipe3: "eB", aide: "" }],
+})
+const planTrio: Planning = {
+  matchs: [
+    { date: "d1", equipes: ["eA", "eB", "eC"] },
+    { date: "d2", equipes: ["eD", "eE", "eF"] },
+  ],
+  aides: {},
+}
+
+describe("matchs à trois équipes", () => {
+  it("une ligne à trois rend ses trois équipes, une ligne à deux n'a pas de clé equipe3", () => {
+    const [l1] = lignesDe(planTrio, trio())
+    expect(l1.equipe3).toBe("eC")
+    expect(equipesDe(l1)).toEqual(["eA", "eB", "eC"])
+    expect(planningDe(lignesDe(planTrio, trio()))).toEqual(planTrio)
+    const deux = lignesDe({ matchs: [{ date: "d1", equipes: ["eA", "eB"] }], aides: {} }, saison())
+    expect("equipe3" in deux[0]).toBe(false)
+  })
+
+  it("marque fixé le trio fixé, quel que soit l'ordre de ses équipes", () => {
+    const cases = casesCalendrier(trio(), planTrio, [])
+    expect(cases.get("eB|d1")?.fixe).toBe(true)
+    expect(cases.get("eD|d2")?.fixe).toBe(false)
+    expect(cases.get("eA|d1")?.adversaires).toEqual(["eB", "eC"])
+  })
+
+  it("ne montre jamais d'équipe aide à trois", () => {
+    const cases = casesCalendrier(trio(), { ...planTrio, aides: { d1: "eD" } }, [])
+    expect(cases.get("eD|d1")?.aide).toBe(false)
+    expect(cases.get("eD|d1")?.lettres).toBe("")
+  })
+
+  it("garde la saison du calcul si le nombre d'équipes par match a changé", () => {
+    const calcul = trio()
+    const actuelle = { ...trio(), equipesParMatch: undefined }
+    expect(saisonDeReference(calcul, actuelle, planTrio)).toBe("calcul")
+  })
+})
