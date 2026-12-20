@@ -1,0 +1,107 @@
+@startuml classes-matchs-a-trois
+' ADR 005 : ce que les matchs à trois équipes changent (en gras : nouveau).
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+title Matchs à trois équipes (ADR 005)
+
+package "Python" {
+  class Season {
+    teams : tuple[str, ...]
+    matches_per_team : int
+    helps_per_team : int | None
+    **match_size : int, 2 ou 3 (q)**
+    forbidden_pairs / required_pairs
+    previous_pairs
+  }
+  class FixedMatch {
+    date
+    **teams : tuple[str, ...], q équipes**
+    helper ignoré à trois
+    helper : str | None
+  }
+  class Fixture {
+    date
+    team1 : str
+    team2 : str
+    helper : str | None
+    **team3 : str | None = None**
+    **teams : tuple[str, ...], propriété**
+  }
+  class SeasonModel {
+    pairs : list[tuple]
+    **groups : list[tuple], combinaisons de q**
+    **groups_of_pair : list[list[int]]**
+    x[g, d]
+    **meets(p) : Lin**
+    fixtures() : list[Fixture]
+  }
+  class "web" as Web {
+    _lines / _fixtures_from_lines : equipe3
+    _page_to_data : pas d'aide à trois
+  }
+  class diagnostic {
+    quick_checks : places à q
+    rencontres imposées : au plus q − 1 par match
+  }
+  class "solveur.local_constraints" as Local {
+    rencontre interdite : Σ x[g, d] + kept ≤ 1 par groupe
+  }
+  class "objectifs.CRITERIA" as Criteria {
+    nouvelles_affiches : Σ meets(p), p déjà jouée
+    **varier_adversaires : Σ max(0, meets(p) - 1)**
+  }
+  class validateur {
+    violations(season, fixtures)
+    score(season, fixtures)
+  }
+  class export {
+    csv_text / markdown
+    **colonne « Équipe 3 » si q = 3**
+  }
+}
+
+package "Page web" {
+  class Saison {
+    **equipesParMatch : 2 | 3**
+    avecAide : boolean, gardé, masqué à trois
+    fixes : MatchFixe[]
+  }
+  class MatchFixe {
+    equipe1, equipe2
+    **equipe3**
+    aide
+  }
+  class "grille.ts" as Grille {
+    equipesDe(ligne)
+    saisonDeReference : compare equipesParMatch
+    casesCalendrier : marque « fixé » à q
+  }
+  class "lireAffiches / normaliserSaison" as Lecture {
+    CSV à trois : trois paires
+    anciens liens : equipe3 absente, q = 2
+  }
+  class "aideEffective(s)" as Aide {
+    avecAide et q = 2
+  }
+  class LigneCalendrier {
+    equipe1, equipe2
+    **equipe3**
+    aide, bonus
+  }
+}
+
+Season "1" *-- "*" FixedMatch
+SeasonModel --> Season
+SeasonModel ..> Fixture : produit
+Criteria ..> SeasonModel : meets(p)
+validateur ..> Fixture : teams
+export ..> Fixture : teams
+Saison "1" *-- "*" MatchFixe
+LigneCalendrier ..> Web
+Web ..> Fixture
+diagnostic ..> Season
+Local ..> SeasonModel
+Grille ..> LigneCalendrier
+Lecture ..> Saison
+Aide ..> Saison
+@enduml
