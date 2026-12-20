@@ -31,9 +31,18 @@ const ENTETE_ECART = {
   matchs: "Plus petit écart entre deux matchs",
   mobilisations: "Plus petit écart entre deux mobilisations (jeu ou aide)",
 }
-const HACHURES_FONCEES = "bg-[repeating-linear-gradient(45deg,var(--color-avli-gris)_0_3px,transparent_3px_6px)]"
+// Les rayures se raccordent d'une case à l'autre : à 45°, leur phase dépend de la distance
+// au coin bas-gauche de la case. Les cases se suivent tous les 40 px (39 px et une bordure,
+// CASE_TAILLE) et les rayures se répètent tous les 8 px à l'horizontale (8/√2 = 5,657 px
+// le long du dégradé) : 40 en est un multiple, et un pas entier les dessine toutes pareilles.
+// La bande sous J et A part du bas de la case, comme les hachures pleines : elle suit aussi.
+// Classes écrites en entier : Tailwind ne voit pas celles qu'on assemble.
+const HACHURES_FONCEES =
+  "bg-[repeating-linear-gradient(45deg,var(--color-avli-gris)_0_2.8284px,transparent_2.8284px_5.6569px)]"
 // 3,4:1 sur blanc : au-dessus des 3:1 de WCAG 1.4.11 pour une case vide indisponible.
-const HACHURES_CLAIRES = "bg-[repeating-linear-gradient(45deg,#858b97_0_3px,transparent_3px_6px)]"
+const HACHURES_CLAIRES = "bg-[repeating-linear-gradient(45deg,#858b97_0_2.8284px,transparent_2.8284px_5.6569px)]"
+/** 39 px et une bordure de 1 px : le pas de 40 px dont dépend le raccord des rayures. */
+const CASE_TAILLE = "size-[39px]"
 
 function Legende({ avecAide }: { avecAide: boolean }) {
   const pastille = "inline-block size-4 rounded-sm border border-border align-middle"
@@ -188,7 +197,7 @@ function Grille({
                           aria-disabled={lecture || undefined}
                           aria-pressed={lecture ? undefined : choisie}
                           aria-describedby={decrites(c.regles)}
-                          className={`relative block size-10 ${CASE_VISIBLE} ${lecture ? "cursor-default" : "hover:brightness-95"}`}
+                          className={`relative block ${CASE_TAILLE} ${CASE_VISIBLE} ${lecture ? "cursor-default" : "hover:brightness-95"}`}
                         >
                           <Contenu key={`${c.lettres}|${c.bonus}|${c.regles.length}|${choisie}`} c={c} choisie={choisie} fondu={fondu} />
                         </button>
