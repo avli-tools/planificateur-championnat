@@ -240,7 +240,7 @@ export default function App() {
         )}
       </main>
       <footer className="mx-auto max-w-6xl border-t border-border px-4 py-4 text-sm text-muted-foreground">
-        <a href="https://github.com/avli-tools/planificateur-championnat" className="underline underline-offset-2 hover:text-foreground">
+        <a href="https://github.com/avli-tools/planificateur-championnat" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-foreground">
           Voir le code source sur GitHub
         </a>
       </footer>

@@ -566,8 +566,8 @@ export function GrilleEnDirect({ saison, calendrier, maintenant }: {
               : `Meilleur calendrier trouvé, affiché à ${heure}.`}
         </p>
         {affiche && (
-          <Button size="lg" variant="outline" aria-pressed={fige} onClick={() => setFige(!fige)}>
-            Figer la grille
+          <Button size="lg" variant="outline" onClick={() => setFige(!fige)}>
+            {fige ? "Reprendre l'affichage" : "Figer la grille"}
           </Button>
         )}
       </div>
