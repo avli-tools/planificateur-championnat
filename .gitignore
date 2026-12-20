@@ -20,3 +20,6 @@ web/app/dist/
 web/essai/
 # Réglages locaux de Claude Code
 .claude/
+
+# Rendus de la vidéo Manim (docs/video/video.sh)
+docs/video/rendu/
