@@ -47,7 +47,8 @@ d'une exception levée dans un rappel (point 10).
    simulation retirée. Elle est publiée à la racine du site. `maquette/index.html`
    redirige en gardant la saison : `location.replace("../" + location.hash)`.
    Tant que Benoît n'a pas validé, un bandeau dit « Version d'essai : vérifiez
-   le calendrier avant de le diffuser ».
+   le calendrier avant de le diffuser ». Retiré le 20 décembre 2026, à la
+   demande du responsable Ligue A.
 
 2. **Moteur dans un worker module.** `src/calcul/moteur.worker.ts` importe
    Pyodide 314.0.8 depuis jsDelivr (version figée, `import(/* @vite-ignore */

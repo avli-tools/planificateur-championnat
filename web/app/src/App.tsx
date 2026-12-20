@@ -153,10 +153,6 @@ export default function App() {
         Aller au contenu
       </button>
       <div aria-live="polite" className="sr-only">{annonce}</div>
-      <div role="note" className="bg-avli-jaune px-4 py-2 text-center text-sm text-avli-noir">
-        <strong>Version d'essai</strong> : vérifiez chaque calendrier avant de le publier, et signalez tout problème
-        au responsable Ligue A.
-      </div>
       <header className="border-b-4 border-avli-cyan bg-avli-noir text-white">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4">
           <div>
@@ -243,6 +239,11 @@ export default function App() {
           </Tabs>
         )}
       </main>
+      <footer className="mx-auto max-w-6xl border-t border-border px-4 py-4 text-sm text-muted-foreground">
+        <a href="https://github.com/avli-tools/planificateur-championnat" className="underline underline-offset-2 hover:text-foreground">
+          Voir le code source sur GitHub
+        </a>
+      </footer>
       <Toaster position="bottom-center" />
     </div>
   )
