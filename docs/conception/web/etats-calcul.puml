@@ -1,34 +1,50 @@
 @startuml etats-calcul-web
-title États de l'onglet Calcul : etatCalcul(etat, evenement) (ADR 003)
+title États de l'onglet Calcul : etatCalcul(etat, action) (ADR 003, état du 15 décembre 2026)
 hide empty description
-[*] --> chargement : onglet Calcul ouvert
-[*] --> garde : calendrier gardé pour cette saison
-garde --> chargement : l'afficher ou le jeter
-chargement --> verification : pret
-chargement --> panne : panne / jsDelivr injoignable
-verification --> pret : verification sans erreur
-verification --> refusee : verification avec erreurs
-refusee --> verification : saison modifiée
-pret --> verification : saison modifiée
-pret --> en_cours : lancer (worker de calcul neuf)
-en_cours --> en_cours : etape / signe_de_vie / calendrier
-en_cours --> termine : fin (optimal ou faisable)
-en_cours --> sans_resultat : fin (inconnu)
-en_cours --> arrete : arrêter (après au moins un calendrier)
-en_cours --> verification : arrêter (aucun calendrier encore)
-en_cours --> impossible : impossible
-en_cours --> refusee : erreurs
-en_cours --> panne : panne, aucun calendrier
+
+state "Avant de lancer" as avant {
+  state pret
+  state sans_resultat : cause : arret ou temps
+  state refusee : erreurs renvoyées par run
+}
+note right of avant
+  même écran : vérification Python 400 ms
+  après la dernière saisie, dans EcranCalcul
+  (pas un état du réducteur) ; « Lancer »
+  attend une vérification sans erreur.
+  Bandeau « calendrier du … » si un calendrier
+  est gardé pour cette saison.
+end note
+
+[*] --> chargement : onglet Calcul visible
+chargement --> pret : moteur_pret
+chargement --> panne : panne (pendant chargement)
+avant --> en_cours : lancer
+avant --> garde : afficher_garde (« L'afficher »)
+avant --> panne : panne (pendant vérification)
+en_cours --> en_cours : etape / signe_de_vie /\ncalendrier / etape_finie
+en_cours --> termine : fin, avec un calendrier\n(optimal ou non)
+en_cours --> sans_resultat : fin sans calendrier (temps)\narreter avant le premier (arret)
+en_cours --> arrete : arreter, après un calendrier
 en_cours --> arrete : panne après un calendrier (message)
-termine --> verification : recommencer
-arrete --> verification : recommencer
-sans_resultat --> verification : durée plus longue
-impossible --> verification : possibilité appliquée
-panne --> chargement : réessayer
+en_cours --> panne : panne, aucun calendrier
+en_cours --> impossible : impossible\n(problèmes évidents ou preuve du solveur)
+en_cours --> refusee : erreurs
+termine --> pret : recommencer
+arrete --> pret : recommencer
+garde --> pret : recommencer
+impossible --> pret : recommencer
+panne --> chargement : recommencer (nouveau worker)
+
 note right of en_cours
   saison en lecture seule ;
   événements d'une requête périmée ignorés ;
-  dernier calendrier valable dans localStorage ;
-  silence de plus de 60 s : avertissement
+  chaque calendrier reçu va dans localStorage ;
+  sans nouvelles depuis 10 min : avertissement
+  (le solveur peut se taire plus d'une minute)
+end note
+note bottom of termine
+  une panne n'efface jamais un résultat affiché :
+  termine, arrete, garde et impossible l'ignorent
 end note
 @enduml

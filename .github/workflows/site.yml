@@ -51,6 +51,9 @@ jobs:
             <head>
               <meta charset="utf-8" />
               <title>Planificateur de championnat — AVLI</title>
+              <!-- Ancienne adresse : hors des moteurs de recherche, la page canonique est la racine. -->
+              <meta name="robots" content="noindex" />
+              <link rel="canonical" href="https://avli-tools.github.io/planificateur-championnat/" />
               <!-- Vers index.html, pas « ../ » : un navigateur qui garde en cache l'ancienne
                    racine (elle redirigeait vers maquette/) tournerait en boucle. -->
               <script>location.replace("../index.html" + location.hash)</script>
