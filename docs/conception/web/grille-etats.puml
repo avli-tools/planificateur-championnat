@@ -80,6 +80,19 @@ class "saison.ts" as Saison <<nouveau>> {
   une équipe n'est jamais dans les deux listes d'un lieu
 }
 
+class "ScrollArea (ui/scroll-area.tsx)" as Zone <<nouveau>> {
+  zone défilante de Base UI, 21 décembre 2026
+  --
+  cadre à la largeur du tableau, au plus la page
+  vue hors tabulation s'il y a des cases ;
+  sinon tabulable dès qu'elle déborde
+  barres dessinées dans des gouttières de 24 px
+  (WCAG 2.5.8) ; clic sur la piste (2.5.7)
+  un coin de 24 px sépare les deux barres
+  pouce en CanvasText en contraste forcé
+  ombres : data-overflow-x-start / -end, -y-start
+}
+
 class "GrilleCalendrier" as Calendrier {
   résultat (ADR 004), inchangé
 }
@@ -89,6 +102,7 @@ Grille "1" *-- "*" Colonne
 Grille "1" *-- "2..*" Etat
 Grille ..> Suivant
 Grille ..> Clavier
+Grille *-- Zone : le tableau défile dedans
 Calendrier ..> Clavier
 Contraintes --> Grille : équipes × dates
 Contraintes ..> Suivant

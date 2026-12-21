@@ -1,7 +1,8 @@
 // Une grille lignes × colonnes dont chaque case passe d'un état au suivant à chaque clic,
 // Entrée ou Espace (motif ARIA « grid », crochet partagé useGrilleClavier). Elle sert aux
 // disponibilités (équipes × dates) et aux lieux (équipes × lieux).
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react"
+import type { ReactNode } from "react"
+import { ScrollArea } from "@/components/ui/scroll-area"
 import { CASE_VISIBLE, useGrilleClavier } from "./grille-clavier"
 import { modeEmploi, type EtatsGrille } from "./grille-etats-modele"
 
@@ -26,13 +27,20 @@ export type GrilleEtatsProps = {
 export function GrilleEtats({ id, libelle, description, enteteLignes, lignes, colonnes, etats, valeur, onActiver }: GrilleEtatsProps) {
   const { ref: table, proprietes } = useGrilleClavier(lignes.length, colonnes.length)
   const parValeur = new Map(etats.map((e) => [e.valeur, e]))
-  const { cadre, bords, mesurer } = useDebordement(table)
 
   return (
     // Le cadre prend la largeur du tableau, au plus celle de la page : il défile alors.
-    <div className="relative w-fit max-w-full">
-      <div ref={cadre} onScroll={mesurer} data-gauche={bords.gauche} data-droite={bords.droite} data-haut={bords.haut}
-        className="group/cadre overflow-x-auto rounded-lg border border-border md:max-h-[32rem] md:overflow-auto">
+    // Avec des cases, la vue n'est pas un arrêt de tabulation : la case tabulable de la grille
+    // y suffit, et le défilement suit le focus (CASE_VISIBLE). Sans case, Base UI la rend
+    // tabulable dès qu'elle déborde, pour lire les en-têtes au clavier.
+    <ScrollArea
+      className="w-fit max-w-full overflow-hidden rounded-lg border border-border"
+      vue={{
+        ...(lignes.length && colonnes.length ? { tabIndex: -1 } : {}),
+        className: "md:max-h-[32rem] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+      }}
+      decor={OMBRE_DROITE}
+    >
         <p id={`${id}-mode-emploi`} className="sr-only">{modeEmploi(description, etats)}</p>
         <table ref={table} role="grid" aria-label={libelle} aria-describedby={`${id}-mode-emploi`}
           aria-rowcount={lignes.length + 1} aria-colcount={colonnes.length + 1} className="border-collapse text-sm">
@@ -58,14 +66,15 @@ export function GrilleEtats({ id, libelle, description, enteteLignes, lignes, co
                 {colonnes.map((c, j) => {
                   const etat = parValeur.get(valeur(l.id, c.id)) ?? etats[0]
                   return (
-                    <td key={c.id} role="gridcell" className="border border-border p-0">
+                    // h-8 : hauteur minimale ; la cellule suit la ligne, que l'en-tête de ligne peut agrandir.
+                    <td key={c.id} role="gridcell" className="h-8 border border-border p-0">
                       <button
                         type="button"
                         {...proprietes(i, j)}
                         onClick={() => onActiver(l.id, c.id)}
                         data-etat={etat.valeur}
                         aria-label={`${l.nom}, ${c.nom} : ${etat.texte}`}
-                        className={`flex size-8 items-center justify-center text-xs font-bold ${CASE_VISIBLE} ${etat.classe}`}
+                        className={`flex size-full min-h-8 min-w-8 items-center justify-center text-xs font-bold ${CASE_VISIBLE} ${etat.classe}`}
                       >
                         {etat.contenu}
                       </button>
@@ -76,57 +85,28 @@ export function GrilleEtats({ id, libelle, description, enteteLignes, lignes, co
             ))}
           </tbody>
         </table>
-      </div>
-      {/* Il reste des colonnes à droite : décoratif, l'information est aussi dans la barre de défilement. */}
-      <div
-        aria-hidden="true"
-        data-ombre="droite"
-        style={{ right: bords.barreVerticale + 1, top: 1, bottom: bords.barreHorizontale + 1 }}
-        className={`pointer-events-none absolute w-6 rounded-r-lg bg-linear-to-l from-avli-noir/15 to-transparent motion-safe:transition-opacity ${
-          bords.droite ? "opacity-100" : "opacity-0"
-        }`}
-      />
-    </div>
+    </ScrollArea>
   )
 }
+
+// Il reste des colonnes à droite : décoratif, l'information est aussi dans la barre de défilement.
+const OMBRE_DROITE = (
+  <div
+    aria-hidden="true"
+    data-ombre="droite"
+    className={
+      "pointer-events-none absolute top-0 right-0 bottom-0 w-6 bg-linear-to-l from-avli-noir/15 to-transparent " +
+      "opacity-0 motion-safe:transition-opacity group-data-[overflow-x-end]/cadre:opacity-100 " +
+      "group-data-[has-overflow-x]/cadre:bottom-6 group-data-[has-overflow-y]/cadre:right-6"
+    }
+  />
+)
 
 // Ombres des en-têtes fixes une fois défilé : le contenu passe dessous. Un dégradé sur un
 // pseudo-élément, car Chrome ne dessine pas box-shadow sur une cellule en border-collapse.
 const OMBRE_COLONNE =
   "after:pointer-events-none after:absolute after:inset-y-0 after:-right-2 after:w-2 after:bg-linear-to-r " +
-  "after:from-avli-noir/20 after:to-transparent after:opacity-0 group-data-[gauche=true]/cadre:after:opacity-100"
+  "after:from-avli-noir/20 after:to-transparent after:opacity-0 group-data-[overflow-x-start]/cadre:after:opacity-100"
 const OMBRE_ENTETE =
   "after:pointer-events-none after:absolute after:inset-x-0 after:-bottom-2 after:h-2 after:bg-linear-to-b " +
-  "after:from-avli-noir/20 after:to-transparent after:opacity-0 group-data-[haut=true]/cadre:after:opacity-100"
-
-type Bords = { gauche: boolean; droite: boolean; haut: boolean; barreVerticale: number; barreHorizontale: number }
-const AUCUN: Bords = { gauche: false, droite: false, haut: false, barreVerticale: 0, barreHorizontale: 0 }
-const memes = (a: Bords, b: Bords) => (Object.keys(a) as (keyof Bords)[]).every((k) => a[k] === b[k])
-
-/** Ce qui déborde du cadre, mesuré au défilement et quand le cadre ou le tableau change de taille. */
-function useDebordement(table: RefObject<HTMLElement | null>) {
-  const cadre = useRef<HTMLDivElement>(null)
-  const [bords, setBords] = useState<Bords>(AUCUN)
-  const mesurer = useCallback(() => {
-    const c = cadre.current
-    if (!c) return
-    const bordure = 2 // 1 px de chaque côté
-    const suivant: Bords = {
-      gauche: c.scrollLeft > 0,
-      droite: Math.ceil(c.scrollLeft + c.clientWidth) < c.scrollWidth,
-      haut: c.scrollTop > 0,
-      barreVerticale: Math.max(0, c.offsetWidth - c.clientWidth - bordure),
-      barreHorizontale: Math.max(0, c.offsetHeight - c.clientHeight - bordure),
-    }
-    setBords((avant) => (memes(avant, suivant) ? avant : suivant))
-  }, [])
-  useLayoutEffect(() => {
-    mesurer()
-    if (typeof ResizeObserver === "undefined") return
-    const observateur = new ResizeObserver(mesurer)
-    if (cadre.current) observateur.observe(cadre.current)
-    if (table.current) observateur.observe(table.current)
-    return () => observateur.disconnect()
-  }, [mesurer, table])
-  return { cadre, bords, mesurer }
-}
+  "after:from-avli-noir/20 after:to-transparent after:opacity-0 group-data-[overflow-y-start]/cadre:after:opacity-100"

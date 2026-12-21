@@ -88,50 +88,71 @@ describe("GrilleEtats", () => {
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Deux, Droite : croix")
   })
 
+  it("la case porte les classes qui lui font remplir sa cellule, même agrandie par l'en-tête de ligne", () => {
+    // jsdom ne calcule pas la mise en page : la hauteur réelle se vérifie dans le navigateur.
+    render(<Banc />)
+    const bouton = screen.getByRole("button", { name: "Un, Gauche : rien" })
+    expect(bouton.className.split(" ")).toEqual(expect.arrayContaining(["size-full", "min-h-8", "min-w-8"]))
+    expect(bouton.closest("td")?.className.split(" ")).toContain("h-8")
+  })
+
   it("affiche l'en-tête des lignes et ceux des colonnes", () => {
     render(<Banc />)
     expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Essai", "G", "D"])
   })
 })
 
-describe("cadre ajusté au tableau et ombres de débordement", () => {
-  const cadre = () => screen.getByRole("grid").parentElement as HTMLElement
+describe("cadre ajusté au tableau : zone défilante de Base UI", () => {
+  // La zone qui défile (viewport de Base UI) et l'élément racine qui porte les attributs.
+  const zone = () => screen.getByRole("grid").closest("[data-slot=scroll-area-viewport]") as HTMLElement
+  const racine = () => screen.getByRole("grid").closest("[data-slot=scroll-area]") as HTMLElement
   const dimensions = (el: HTMLElement, d: Record<string, number>) => {
     for (const [cle, valeur] of Object.entries(d)) Object.defineProperty(el, cle, { configurable: true, value: valeur })
   }
 
   it("le cadre prend la largeur du tableau, au plus celle de la page", () => {
     render(<Banc />)
-    const enveloppe = cadre().parentElement as HTMLElement
-    expect(enveloppe.className).toContain("w-fit")
-    expect(enveloppe.className).toContain("max-w-full")
+    expect(racine().className.split(" ")).toEqual(expect.arrayContaining(["w-fit", "max-w-full"]))
   })
 
-  it("une ombre à droite tant qu'il reste des colonnes cachées, au bord de la colonne fixe une fois défilé", () => {
+  it("la zone n'est pas un arrêt de tabulation : la grille a déjà sa case tabulable", () => {
     render(<Banc />)
-    const c = cadre()
-    dimensions(c, { scrollWidth: 800, clientWidth: 300, scrollLeft: 0, scrollHeight: 200, clientHeight: 200, scrollTop: 0 })
-    fireEvent.scroll(c)
-    expect(c.dataset.droite).toBe("true")
-    expect(c.dataset.gauche).toBe("false")
-    expect(c.dataset.haut).toBe("false")
+    expect(zone().getAttribute("tabindex")).toBe("-1")
+    expect(screen.getByRole("button", { name: "Un, Gauche : rien" }).getAttribute("tabindex")).toBe("0")
+  })
+
+  it("sans case, la vue qui déborde reste tabulable, pour lire les en-têtes au clavier", () => {
+    render(<GrilleEtats id="g" libelle="Vide" description="" enteteLignes="Essai" lignes={[]} colonnes={[{ id: "c1", nom: "Gauche", entete: "G" }]} etats={ETATS} valeur={() => ""} onActiver={() => {}} />)
+    const v = zone()
+    dimensions(v, { scrollWidth: 800, clientWidth: 300, offsetWidth: 300, scrollLeft: 0, scrollHeight: 100, clientHeight: 100, offsetHeight: 100, scrollTop: 0 })
+    fireEvent.scroll(v)
+    expect(v.getAttribute("tabindex")).toBe("0")
+  })
+
+  it("un coin sépare les deux barres quand la grille déborde dans les deux sens", () => {
+    render(<Banc />)
+    const v = zone()
+    dimensions(v, { scrollWidth: 800, clientWidth: 300, offsetWidth: 300, scrollLeft: 0, scrollHeight: 900, clientHeight: 300, offsetHeight: 300, scrollTop: 0 })
+    fireEvent.scroll(v)
+    expect(racine().hasAttribute("data-has-overflow-x")).toBe(true)
+    expect(racine().hasAttribute("data-has-overflow-y")).toBe(true)
+    expect(racine().querySelector("[data-slot=scroll-area-corner]")).not.toBeNull()
+  })
+
+  it("les ombres suivent ce qui déborde, d'après les attributs de Base UI", () => {
+    render(<Banc />)
+    const v = zone()
+    dimensions(v, { scrollWidth: 800, clientWidth: 300, offsetWidth: 300, scrollLeft: 0, scrollHeight: 200, clientHeight: 200, offsetHeight: 200, scrollTop: 0 })
+    fireEvent.scroll(v)
+    expect(racine().hasAttribute("data-overflow-x-end")).toBe(true)
+    expect(racine().hasAttribute("data-overflow-x-start")).toBe(false)
     const ombre = document.querySelector("[data-ombre=droite]") as HTMLElement
     expect(ombre.getAttribute("aria-hidden")).toBe("true")
-    expect(ombre.className).toContain("opacity-100")
+    expect(ombre.className).toContain("group-data-[overflow-x-end]/cadre:opacity-100")
 
-    dimensions(c, { scrollLeft: 500, scrollTop: 0 })
-    fireEvent.scroll(c)
-    expect(c.dataset.droite).toBe("false")
-    expect(c.dataset.gauche).toBe("true")
-    expect(ombre.className).toContain("opacity-0")
-  })
-
-  it("une ombre sous les en-têtes une fois défilé vers le bas", () => {
-    render(<Banc />)
-    const c = cadre()
-    dimensions(c, { scrollWidth: 300, clientWidth: 300, scrollLeft: 0, scrollHeight: 900, clientHeight: 400, scrollTop: 50 })
-    fireEvent.scroll(c)
-    expect(c.dataset.haut).toBe("true")
-    expect(c.dataset.droite).toBe("false")
+    dimensions(v, { scrollLeft: 500 })
+    fireEvent.scroll(v)
+    expect(racine().hasAttribute("data-overflow-x-end")).toBe(false)
+    expect(racine().hasAttribute("data-overflow-x-start")).toBe(true)
   })
 })
