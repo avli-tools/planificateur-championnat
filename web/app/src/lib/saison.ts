@@ -227,10 +227,13 @@ export function sansDonnees(s: Saison, nom: string): string | null {
     case "varier_adversaires":
       if (equipesParMatch(s) === 2) return "les matchs se jouent à deux, une paire ne se retrouve qu'une fois"
       return m < 2 && bonus < 2 ? "un seul match par équipe, aucune paire ne peut se retrouver" : null
-    case "deplacements":
-      return Object.values(s.deplacementsLongs).some((l) => l.length)
+    case "deplacements": {
+      // Comme web.season_from_page : un lieu sans date n'est pas envoyé au moteur.
+      const utilises = new Set(lieuxUtilises(s))
+      return Object.entries(s.deplacementsLongs).some(([lieu, l]) => utilises.has(lieu) && l.length)
         ? null
         : "aucun déplacement long indiqué (onglet Dates et lieux)"
+    }
     case "nouvelles_affiches":
       return s.saisonPrecedente?.paires.length ? null : "aucune saison précédente chargée (onglet Saison)"
     default:
@@ -336,6 +339,38 @@ export function retirerEquipe(s: Saison, id: string): Saison {
     }),
     equipesDuLieu: parLieu(s.equipesDuLieu),
     deplacementsLongs: parLieu(s.deplacementsLongs),
+  }
+}
+
+/** Les lieux d'au moins une date (de réserve comprise), une fois chacun, dans l'ordre des
+ *  dates. Les seuls dont les indications partent au moteur (web.season_from_page). */
+export function lieuxUtilises(s: Saison): string[] {
+  return [...new Set(s.dates.map((d) => d.lieu))]
+}
+
+/** Une équipe dans un lieu : aucune indication, déplacement long (souhait) ou équipe du
+ *  lieu (règle obligatoire). Jamais les deux à la fois (21 décembre 2026). */
+export type EtatLieu = "" | "deplacement" | "domicile"
+
+export function etatLieu(s: Saison, equipe: string, lieu: string): EtatLieu {
+  if (s.equipesDuLieu[lieu]?.includes(equipe)) return "domicile"
+  if (s.deplacementsLongs[lieu]?.includes(equipe)) return "deplacement"
+  return ""
+}
+
+/** Place l'équipe dans la liste de l'état choisi pour ce lieu et la retire de l'autre.
+ *  Une liste qui se vide disparaît. */
+export function changerEtatLieu(s: Saison, equipe: string, lieu: string, etat: EtatLieu): Saison {
+  const placer = (r: Record<string, string[]>, dedans: boolean) => {
+    const actuelle = r[lieu] ?? []
+    const liste = !dedans ? actuelle.filter((e) => e !== equipe) : actuelle.includes(equipe) ? actuelle : [...actuelle, equipe]
+    const { [lieu]: _, ...reste } = r
+    return liste.length ? { ...r, [lieu]: liste } : reste
+  }
+  return {
+    ...s,
+    equipesDuLieu: placer(s.equipesDuLieu, etat === "domicile"),
+    deplacementsLongs: placer(s.deplacementsLongs, etat === "deplacement"),
   }
 }
 

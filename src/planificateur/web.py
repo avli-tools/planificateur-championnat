@@ -153,6 +153,15 @@ def _page_to_data(page: dict) -> tuple[dict, Index, list[list[str]]]:
         "objectifs": list(page["objectifs"]),
     }
     reserve = [with_capacity(d) for d in dates if d["reserve"]]
+    # A venue no date uses any more keeps its ticks in the page, out of the grid: they
+    # come back with a date there; until then the scheduler does not hear of them.
+    used = {d.get("lieu") for d in dates}
+
+    def by_venue(lists: dict[str, list[str]]) -> dict[str, list[str]]:
+        return {
+            venue: [team(t) for t in ids] for venue, ids in lists.items() if ids and venue in used
+        }
+
     optional: dict[str, Any] = {
         "dates_de_reserve": reserve,
         "bonus": [t["nom"] for t in teams if t.get("bonus")],
@@ -161,12 +170,8 @@ def _page_to_data(page: dict) -> tuple[dict, Index, list[list[str]]]:
         "rencontres_interdites": [[team(a), team(b)] for a, b in page["interdites"]],
         "rencontres_imposees": [[team(a), team(b)] for a, b in page["imposees"]],
         "matchs_fixes": [_fixed(f, three, page["avecAide"], date, team) for f in page["fixes"]],
-        "deplacements_longs": {
-            venue: [team(t) for t in ids] for venue, ids in page["deplacementsLongs"].items() if ids
-        },
-        "equipes_du_lieu": {
-            venue: [team(t) for t in ids] for venue, ids in page["equipesDuLieu"].items() if ids
-        },
+        "deplacements_longs": by_venue(page["deplacementsLongs"]),
+        "equipes_du_lieu": by_venue(page["equipesDuLieu"]),
     }
     venues = {_date_text(d["texte"]): d["lieu"] for d in dates if d.get("lieu")}
     if venues:

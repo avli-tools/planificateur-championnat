@@ -1,17 +1,26 @@
 import { useState } from "react"
-import { Trash2 } from "lucide-react"
+import { House, Trash2, TrainFront } from "lucide-react"
 import { fr } from "react-day-picker/locale"
 import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
 import { Checkbox } from "@/components/ui/checkbox"
+import { GrilleEtats } from "@/components/grille-etats"
+import { etatSuivant, type EtatsGrille } from "@/components/grille-etats-modele"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { toast } from "sonner"
 import { annulerDans } from "./equipes"
-import { LIEUX_CONNUS, basculerDate, dateSuivante, formaterDate, lireDate, jourSemaine, retirerDate, type DateSaison } from "@/lib/saison"
+import { LIEUX_CONNUS, basculerDate, changerEtatLieu, dateSuivante, etatLieu, formaterDate, jourSemaine, lieuxUtilises, lireDate, retirerDate, type DateSaison, type EtatLieu } from "@/lib/saison"
 import { ErreursOnglet, MessageErreur, Section, type EcranProps } from "./commun"
+
+// L'ordre du cycle (décidé le 21 décembre 2026) : le déplacement long, plus fréquent, d'abord.
+const ETATS_LIEU: EtatsGrille = [
+  { valeur: "", texte: "aucune indication", contenu: null, classe: "bg-background hover:bg-muted" },
+  { valeur: "deplacement", texte: "déplacement long", contenu: <TrainFront className="size-4" aria-hidden />, classe: "bg-avli-glace text-avli-noir" },
+  { valeur: "domicile", texte: "équipe du lieu", contenu: <House className="size-4" aria-hidden />, classe: "bg-avli-cyan text-avli-noir" },
+]
 
 // Identifiant tiré au hasard : un compteur repartirait de zéro au rechargement et doublerait ceux du lien.
 const nouvelId = () => `d-${crypto.randomUUID().slice(0, 8)}`
@@ -21,18 +30,11 @@ export function EcranDates({ saison: s, modifier, erreurs }: EcranProps) {
   const [nouveauLieu, setNouveauLieu] = useState("")
   const erreur = (id: string) => erreurs.filter((e) => e.champ === id).map((e) => e.texte).join(" ") || undefined
   const lieux = [...new Set([...s.lieux, ...LIEUX_CONNUS])]
-  const lieuxUtilises = [...new Set(s.dates.map((d) => d.lieu))]
+  const utilises = lieuxUtilises(s)
   // Seuls les lieux ajoutés à la main peuvent être retirés ; les lieux connus restent proposés.
   const ajoutes = s.lieux.filter((l) => !LIEUX_CONNUS.includes(l))
   const changer = (id: string, c: Partial<DateSaison>) =>
     modifier((x) => ({ ...x, dates: x.dates.map((d) => (d.id === id ? { ...d, ...c } : d)) }))
-  const basculer = (champ: "equipesDuLieu" | "deplacementsLongs", lieu: string, equipe: string, oui: boolean) =>
-    modifier((x) => {
-      const liste = new Set(x[champ][lieu] ?? [])
-      if (oui) liste.add(equipe)
-      else liste.delete(equipe)
-      return { ...x, [champ]: { ...x[champ], [lieu]: [...liste] } }
-    })
 
   const choisies = s.dates.map((d) => lireDate(d.texte)).filter((d): d is Date => d !== null)
   // Sans date, le calendrier s'ouvre sur le mois en cours.
@@ -175,7 +177,7 @@ export function EcranDates({ saison: s, modifier, erreurs }: EcranProps) {
         {ajoutes.length > 0 && (
           <ul className="space-y-1">
             {ajoutes.map((l) => {
-              const utilise = lieuxUtilises.includes(l)
+              const utilise = utilises.includes(l)
               return (
                 <li key={l} className="flex flex-wrap items-center gap-2">
                   <span>{l}</span>
@@ -214,43 +216,34 @@ export function EcranDates({ saison: s, modifier, erreurs }: EcranProps) {
 
       <Section
         titre="Équipes du lieu et déplacements longs"
-        aide="Équipe du lieu (règle obligatoire) : chaque match joué dans ce lieu oppose au moins une de ces équipes. Déplacement long (souhait) : l'outil évite d'y envoyer l'équipe."
+        aide={
+          <>
+            Cliquez une case (ou Entrée, Espace) : <TrainFront className="inline size-4 align-text-bottom" aria-hidden />{" "}
+            <strong>déplacement long</strong> (souhait : l'outil évite d'y envoyer l'équipe), puis{" "}
+            <House className="inline size-4 align-text-bottom" aria-hidden /> <strong>équipe du lieu</strong> (règle
+            obligatoire : chaque match joué dans ce lieu oppose au moins une de ces équipes), puis plus rien.
+          </>
+        }
       >
-        {lieuxUtilises.map((lieu) => (
-          <fieldset key={lieu} className="rounded-lg border border-border p-3">
-            <legend className="px-1 font-medium">{lieu}</legend>
-            <table className="text-sm">
-              <thead>
-                <tr>
-                  <th scope="col" className="pr-4 text-left">Équipe</th>
-                  <th scope="col" className="px-2">Équipe du lieu</th>
-                  <th scope="col" className="px-2">Déplacement long</th>
-                </tr>
-              </thead>
-              <tbody>
-                {s.equipes.map((e) => (
-                  <tr key={e.id}>
-                    <th scope="row" className="max-w-40 truncate pr-4 text-left font-normal" title={e.nom}>{e.nom}</th>
-                    <td className="px-2 text-center">
-                      <Checkbox
-                        aria-label={`${e.nom} est une équipe du lieu ${lieu}`}
-                        checked={(s.equipesDuLieu[lieu] ?? []).includes(e.id)}
-                        onCheckedChange={(v) => basculer("equipesDuLieu", lieu, e.id, v)}
-                      />
-                    </td>
-                    <td className="px-2 text-center">
-                      <Checkbox
-                        aria-label={`${lieu} est un déplacement long pour ${e.nom}`}
-                        checked={(s.deplacementsLongs[lieu] ?? []).includes(e.id)}
-                        onCheckedChange={(v) => basculer("deplacementsLongs", lieu, e.id, v)}
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </fieldset>
-        ))}
+        {utilises.length > 0 && s.equipes.length > 0 ? (
+          <GrilleEtats
+            id="grille-lieux"
+            libelle="Équipes du lieu et déplacements longs"
+            description="Une ligne par équipe, une colonne par lieu utilisé par une date."
+            enteteLignes="Équipe"
+            lignes={s.equipes}
+            colonnes={utilises.map((l) => ({ id: l, nom: l, entete: l }))}
+            etats={ETATS_LIEU}
+            valeur={(e, l) => etatLieu(s, e, l)}
+            onActiver={(e, l) =>
+              modifier((x) => changerEtatLieu(x, e, l, etatSuivant(ETATS_LIEU, etatLieu(x, e, l)) as EtatLieu))
+            }
+          />
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            La grille apparaît dès qu'il y a au moins une équipe (onglet Équipes) et une date.
+          </p>
+        )}
       </Section>
     </div>
   )

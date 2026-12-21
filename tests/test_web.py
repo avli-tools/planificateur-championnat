@@ -81,6 +81,25 @@ def test_helpers_reserve_bonus_venues_and_previous_pairs():
     assert any("Inconnue" in w for w in season.warnings)
 
 
+def test_venues_without_a_date_are_left_out():
+    # A date moved to another venue: its old column leaves the grid, but the page keeps
+    # what was ticked there, to show it again if a date comes back (21 December 2026).
+    data = page(
+        lieux=["Salle A", "Ailleurs"],
+        equipesDuLieu={"Salle A": ["e-a"], "Ailleurs": ["e-b"]},
+        deplacementsLongs={"Ailleurs": ["e-c"]},
+    )
+    season, _ = web.season_from_page(data)
+    assert season.home_teams == {"Salle A": frozenset({"A"})}
+    assert season.long_trips == frozenset()
+
+    # A reserve date uses its venue, as in the page (lieuxUtilises).
+    data["dates"][4] |= {"reserve": True, "lieu": "Ailleurs"}
+    season, _ = web.season_from_page(data)
+    assert season.home_teams == {"Salle A": frozenset({"A"}), "Ailleurs": frozenset({"B"})}
+    assert season.long_trips == {("C", "Ailleurs")}
+
+
 def test_a_fixed_number_of_helps():
     season, _ = web.season_from_page(page(aidesAuPlusJuste=False, aidesParEquipe=1))
     assert season.helps_per_team == 1

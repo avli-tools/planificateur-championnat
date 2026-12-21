@@ -1,0 +1,19 @@
+@startuml etats-case-lieu
+title Une case équipe × lieu : un clic, Entrée ou Espace passe à l'état suivant
+skinparam shadowing false
+hide empty description
+
+state "Aucune indication" as Vide : dans aucune liste du lieu
+state "Déplacement long (train)" as Deplacement : deplacementsLongs[lieu]\nsouhait : objectif « deplacements »
+state "Équipe du lieu (maison)" as Domicile : equipesDuLieu[lieu]\nrègle obligatoire
+
+[*] --> Vide
+Vide --> Deplacement : clic\najoutée à deplacementsLongs
+Deplacement --> Domicile : clic\nretirée de deplacementsLongs,\najoutée à equipesDuLieu
+Domicile --> Vide : clic\nretirée de equipesDuLieu
+
+note bottom of Vide
+  Lieu sans date : sa colonne disparaît, l'état est gardé
+  et revient avec une date ; Python ne le reçoit pas.
+end note
+@enduml

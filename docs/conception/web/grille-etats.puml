@@ -1,0 +1,99 @@
+@startuml grille-etats
+title Une grille à états pour les disponibilités et les lieux (21 décembre 2026)
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam class<<nouveau>> {
+  BackgroundColor #E6F6FD
+  BorderColor #5BC5F1
+}
+hide empty members
+legend right
+  en cyan : nouveau ou changé le 21 décembre 2026
+endlegend
+
+class "GrilleEtats" as Grille <<nouveau>> {
+  composant React, motif ARIA « grid »
+  --
+  + id : string
+  + libelle : string
+  + description : string
+  + enteteLignes : string
+  + lignes : LigneGrille[]
+  + colonnes : ColonneGrille[]
+  + etats : EtatsGrille (au moins deux)
+  + valeur(ligne, colonne) : string
+  + onActiver(ligne, colonne)
+}
+
+class "LigneGrille" as Ligne <<nouveau>> {
+  + id : string
+  + nom : string
+}
+
+class "ColonneGrille" as Colonne <<nouveau>> {
+  + id : string
+  + nom : string
+  + entete : ReactNode
+}
+
+class "EtatGrille" as Etat <<nouveau>> {
+  + valeur : string
+  + texte : string
+  + contenu : ReactNode
+  + classe : string
+}
+
+class "grille-etats-modele.ts" as Suivant <<nouveau>> {
+  + etatSuivant(etats, valeur) : string
+  + modeEmploi(description, etats) : string
+  --
+  fonctions pures : le cycle, du dernier au premier ;
+  le clavier et l'ordre du cycle pour les lecteurs d'écran
+}
+
+class "useGrilleClavier" as Clavier {
+  flèches, Début, Fin, Page, Ctrl
+}
+
+class "EcranContraintes" as Contraintes <<nouveau>> {
+  Disponibilités : vide → I → J
+  état suivant calculé dans modifier
+}
+
+class "EcranDates" as Dates <<nouveau>> {
+  Équipes du lieu et déplacements longs :
+  vide → train (déplacement long) → maison (équipe du lieu)
+  état suivant calculé dans modifier
+}
+
+class "web.season_from_page" as Web <<nouveau>> {
+  n'envoie que les lieux utilisés par une date
+}
+
+class "saison.ts" as Saison <<nouveau>> {
+  + etatLieu(s, equipe, lieu) : EtatLieu
+  + changerEtatLieu(s, equipe, lieu, etat) : Saison
+  + lieuxUtilises(s) : string[]
+  + sansDonnees : « deplacements » sur les lieux utilisés
+  --
+  EtatLieu = "" | "deplacement" | "domicile"
+  une équipe n'est jamais dans les deux listes d'un lieu
+}
+
+class "GrilleCalendrier" as Calendrier {
+  résultat (ADR 004), inchangé
+}
+
+Grille "1" *-- "*" Ligne
+Grille "1" *-- "*" Colonne
+Grille "1" *-- "2..*" Etat
+Grille ..> Suivant
+Grille ..> Clavier
+Calendrier ..> Clavier
+Contraintes --> Grille : équipes × dates
+Contraintes ..> Suivant
+Dates --> Grille : équipes × lieux utilisés
+Dates ..> Saison
+Dates ..> Suivant
+Saison ..> Web : equipesDuLieu,\ndeplacementsLongs
+@enduml

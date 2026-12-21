@@ -1,0 +1,95 @@
+// @vitest-environment happy-dom
+// La grille à états partagée par les disponibilités et les lieux (21 décembre 2026).
+import { act, cleanup, render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { useState } from "react"
+import { afterEach, describe, expect, it } from "vitest"
+import { GrilleEtats } from "./grille-etats"
+import { etatSuivant, modeEmploi, type EtatsGrille } from "./grille-etats-modele"
+
+afterEach(cleanup)
+
+const ETATS: EtatsGrille = [
+  { valeur: "", texte: "rien", contenu: null, classe: "bg-background" },
+  { valeur: "x", texte: "croix", contenu: "X", classe: "bg-avli-gris" },
+  { valeur: "o", texte: "rond", contenu: "O", classe: "bg-avli-cyan" },
+]
+
+describe("etatSuivant", () => {
+  it("passe à l'état suivant, puis revient au premier", () => {
+    expect(etatSuivant(ETATS, "")).toBe("x")
+    expect(etatSuivant(ETATS, "x")).toBe("o")
+    expect(etatSuivant(ETATS, "o")).toBe("")
+  })
+  it("une valeur inconnue repart du premier état", () => {
+    expect(etatSuivant(ETATS, "?")).toBe("x")
+  })
+})
+
+describe("modeEmploi", () => {
+  it("ajoute le clavier et l'ordre du cycle à la description", () => {
+    const texte = modeEmploi("Une ligne par essai.", ETATS)
+    expect(texte.startsWith("Une ligne par essai. Les flèches déplacent d'une case")).toBe(true)
+    expect(texte).toContain("Ctrl+Début et Ctrl+Fin")
+    expect(texte.endsWith("Entrée ou Espace change l'état : rien, croix, rond.")).toBe(true)
+  })
+})
+
+function Banc({ depart = {} as Record<string, string> }) {
+  const [v, setV] = useState(depart)
+  return (
+    <GrilleEtats
+      id="essai"
+      libelle="Grille d'essai"
+      description="Une ligne par essai."
+      enteteLignes="Essai"
+      lignes={[{ id: "l1", nom: "Un" }, { id: "l2", nom: "Deux" }]}
+      colonnes={[{ id: "c1", nom: "Gauche", entete: "G" }, { id: "c2", nom: "Droite", entete: "D" }]}
+      etats={ETATS}
+      valeur={(l, c) => v[`${l}|${c}`] ?? ""}
+      onActiver={(l, c) => setV((x) => ({ ...x, [`${l}|${c}`]: etatSuivant(ETATS, x[`${l}|${c}`] ?? "") }))}
+    />
+  )
+}
+
+describe("GrilleEtats", () => {
+  it("est une grille nommée, décrite par son mode d'emploi", () => {
+    render(<Banc />)
+    const grille = screen.getByRole("grid", { name: "Grille d'essai" })
+    const decrit = document.getElementById(grille.getAttribute("aria-describedby") ?? "")
+    expect(decrit?.textContent).toBe(modeEmploi("Une ligne par essai.", ETATS))
+    expect(grille.getAttribute("aria-rowcount")).toBe("3")
+    expect(grille.getAttribute("aria-colcount")).toBe("3")
+  })
+
+  it("nomme chaque case par sa ligne, sa colonne et son état", () => {
+    render(<Banc depart={{ "l2|c1": "o" }} />)
+    expect(screen.getByRole("button", { name: "Un, Gauche : rien" })).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Deux, Gauche : rond" }).textContent).toBe("O")
+  })
+
+  it("un clic fait tourner le cycle et revient au début", async () => {
+    const u = userEvent.setup()
+    render(<Banc />)
+    await u.click(screen.getByRole("button", { name: "Un, Droite : rien" }))
+    expect(screen.getByRole("button", { name: "Un, Droite : croix" }).className).toContain("bg-avli-gris")
+    await u.click(screen.getByRole("button", { name: "Un, Droite : croix" }))
+    await u.click(screen.getByRole("button", { name: "Un, Droite : rond" }))
+    expect(screen.getByRole("button", { name: "Un, Droite : rien" })).toBeTruthy()
+  })
+
+  it("une seule case tabulable ; les flèches déplacent ; Espace change l'état", async () => {
+    const u = userEvent.setup()
+    render(<Banc />)
+    const grille = screen.getByRole("grid")
+    expect([...grille.querySelectorAll("button")].filter((b) => b.tabIndex === 0)).toHaveLength(1)
+    act(() => screen.getByRole("button", { name: "Un, Gauche : rien" }).focus())
+    await u.keyboard("{ArrowDown}{ArrowRight} ")
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Deux, Droite : croix")
+  })
+
+  it("affiche l'en-tête des lignes et ceux des colonnes", () => {
+    render(<Banc />)
+    expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Essai", "G", "D"])
+  })
+})

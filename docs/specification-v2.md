@@ -80,6 +80,14 @@ equipes_du_lieu:                         # lieu → au moins une par match
   est impossible, le diagnostic peut proposer de l'ignorer pour une date
   donnée, comme une indisponibilité. Vérification rapide : toutes les équipes
   de la liste indisponibles à une date de ce lieu.
+- Dans la page web (décidé le 21 décembre 2026), une case équipe × lieu passe
+  par trois états : aucune indication, déplacement long, puis équipe du lieu.
+  Une équipe n'est donc jamais à la fois équipe du lieu et en déplacement long
+  pour le même lieu.
+- Une indication posée dans la page sur un lieu qui n'a plus aucune date (de
+  réserve comprise) reste dans la saison, hors de la grille, et revient si une
+  date y retourne. La page ne l'envoie pas au moteur : elle ne rend donc pas la
+  configuration invalide, et l'objectif `deplacements` ne la compte pas.
 - Lieu inconnu dans `deplacements_longs` ou `equipes_du_lieu`, équipe inconnue,
   date hors saison : configuration invalide, avec suggestion.
 - Exports Markdown et CSV : colonne `Lieu` après la date. Les fichiers générés
