@@ -146,6 +146,8 @@ jouée, `b[t]` le match bonus de l'équipe `t` (seulement si `t` est dans
   équipe de `L`, `x[p,d] + k[L,d] ≤ 1`, où `k[L,d]` vaut 1 (règle gardée) ou
   est une variable relâchable pour le diagnostic. La règle porte ainsi sur
   chaque match, et se relâche pour la date entière.
+- **Matchs dans le lieu (ADR 006) :** pour une équipe `t` de la liste du lieu
+  `L`, `Σ_{d : lieu(d) = L} jouer[t,d] ≥ k[t,L]`, relâchable par couple.
 - **Plafond :** seuils `{v ∈ V : v < plafond} ∪ {plafond}`, ce dernier
   seulement si un écart au moins égal au plafond est atteignable. La fenêtre
   du seuil `plafond` est « étendue < plafond ». Tronquer `V` à `v ≤ plafond`

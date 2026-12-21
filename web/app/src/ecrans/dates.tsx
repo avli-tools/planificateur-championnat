@@ -8,11 +8,12 @@ import { GrilleEtats } from "@/components/grille-etats"
 import { etatSuivant, type EtatsGrille } from "@/components/grille-etats-modele"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { toast } from "sonner"
 import { annulerDans } from "./equipes"
-import { LIEUX_CONNUS, basculerDate, changerEtatLieu, dateSuivante, etatLieu, formaterDate, jourSemaine, lieuxUtilises, lireDate, retirerDate, type DateSaison, type EtatLieu } from "@/lib/saison"
+import { LIEUX_CONNUS, basculerDate, changerEtatLieu, dateSuivante, etatLieu, formaterDate, jourSemaine, lieuxUtilises, lireDate, regleLieu, retirerDate, type DateSaison, type EtatLieu, type RegleLieu } from "@/lib/saison"
 import { ErreursOnglet, MessageErreur, Section, type EcranProps } from "./commun"
 
 // L'ordre du cycle (décidé le 21 décembre 2026) : le déplacement long, plus fréquent, d'abord.
@@ -20,6 +21,11 @@ const ETATS_LIEU: EtatsGrille = [
   { valeur: "", texte: "aucune indication", contenu: null, classe: "bg-background hover:bg-muted" },
   { valeur: "deplacement", texte: "déplacement long", contenu: <TrainFront className="size-4" aria-hidden />, classe: "bg-avli-glace text-avli-noir" },
   { valeur: "domicile", texte: "équipe du lieu", contenu: <House className="size-4" aria-hidden />, classe: "bg-avli-cyan text-avli-noir" },
+]
+
+const REGLES: [RegleLieu, string][] = [
+  ["au_moins_un", "Chaque équipe du lieu y joue au moins un match"],
+  ["chaque_match", "Chaque match y oppose une équipe du lieu"],
 ]
 
 // Identifiant tiré au hasard : un compteur repartirait de zéro au rechargement et doublerait ceux du lien.
@@ -31,6 +37,9 @@ export function EcranDates({ saison: s, modifier, erreurs }: EcranProps) {
   const erreur = (id: string) => erreurs.filter((e) => e.champ === id).map((e) => e.texte).join(" ") || undefined
   const lieux = [...new Set([...s.lieux, ...LIEUX_CONNUS])]
   const utilises = lieuxUtilises(s)
+  const avecMaison = s.equipes.length ? utilises.filter((l) => s.equipesDuLieu[l]?.length) : []
+  const nomsDuLieu = (lieu: string) =>
+    s.equipes.filter((e) => s.equipesDuLieu[lieu]?.includes(e.id)).map((e) => e.nom).join(", ")
   // Seuls les lieux ajoutés à la main peuvent être retirés ; les lieux connus restent proposés.
   const ajoutes = s.lieux.filter((l) => !LIEUX_CONNUS.includes(l))
   const changer = (id: string, c: Partial<DateSaison>) =>
@@ -184,8 +193,8 @@ export function EcranDates({ saison: s, modifier, erreurs }: EcranProps) {
                   <Button variant="ghost" size="icon-lg" disabled={utilise} aria-label={`Retirer le lieu ${l}`}
                     aria-describedby={utilise ? `lieu-utilise-${l}` : undefined}
                     onClick={() => modifier((x) => {
-                      const sans = (r: Record<string, string[]>) => Object.fromEntries(Object.entries(r).filter(([k]) => k !== l))
-                      return { ...x, lieux: x.lieux.filter((y) => y !== l), equipesDuLieu: sans(x.equipesDuLieu), deplacementsLongs: sans(x.deplacementsLongs) }
+                      const sans = <V,>(r: Record<string, V>): Record<string, V> => Object.fromEntries(Object.entries(r).filter(([k]) => k !== l))
+                      return { ...x, lieux: x.lieux.filter((y) => y !== l), equipesDuLieu: sans(x.equipesDuLieu), deplacementsLongs: sans(x.deplacementsLongs), regleDuLieu: sans(x.regleDuLieu) }
                     })}>
                     <Trash2 aria-hidden />
                   </Button>
@@ -221,7 +230,7 @@ export function EcranDates({ saison: s, modifier, erreurs }: EcranProps) {
             Cliquez une case (ou Entrée, Espace) : <TrainFront className="inline size-4 align-text-bottom" aria-hidden />{" "}
             <strong>déplacement long</strong> (souhait : l'outil évite d'y envoyer l'équipe), puis{" "}
             <House className="inline size-4 align-text-bottom" aria-hidden /> <strong>équipe du lieu</strong> (règle
-            obligatoire : chaque match joué dans ce lieu oppose au moins une de ces équipes), puis plus rien.
+            obligatoire, choisie lieu par lieu sous la grille), puis plus rien.
           </>
         }
       >
@@ -244,6 +253,25 @@ export function EcranDates({ saison: s, modifier, erreurs }: EcranProps) {
             La grille apparaît dès qu'il y a au moins une équipe (onglet Équipes) et une date.
           </p>
         )}
+        {avecMaison.map((lieu, i) => (
+          <div key={lieu} className="space-y-2">
+            <p id={`regle-lieu-${i}`} className="font-medium">
+              Règle des équipes du lieu à {lieu} ({nomsDuLieu(lieu)})
+            </p>
+            <RadioGroup
+              aria-labelledby={`regle-lieu-${i}`}
+              value={regleLieu(s, lieu)}
+              onValueChange={(v) => modifier((x) => ({ ...x, regleDuLieu: { ...x.regleDuLieu, [lieu]: v as RegleLieu } }))}
+            >
+              {REGLES.map(([valeur, texte]) => (
+                <div key={valeur} className="flex items-center gap-2">
+                  <RadioGroupItem value={valeur} id={`regle-lieu-${i}-${valeur}`} />
+                  <Label htmlFor={`regle-lieu-${i}-${valeur}`}>{texte}</Label>
+                </div>
+              ))}
+            </RadioGroup>
+          </div>
+        ))}
       </Section>
     </div>
   )

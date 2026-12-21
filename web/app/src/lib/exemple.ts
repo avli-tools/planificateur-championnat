@@ -39,6 +39,7 @@ export function saisonExemple(): Saison {
     lieux: ["Cazard"],
     dates,
     equipesDuLieu: {},
+    regleDuLieu: {},
     deplacementsLongs: {},
     cases,
     interdites: [],

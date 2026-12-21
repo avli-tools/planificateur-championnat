@@ -8,6 +8,7 @@ import {
   lieuxUtilises,
   lireAffiches,
   normaliserSaison,
+  regleLieu,
   ORDRE_PAR_DEFAUT,
   retirerEquipe,
   saisonVide,
@@ -239,5 +240,17 @@ describe("lieux utilisés", () => {
       "aucun déplacement long indiqué (onglet Dates et lieux)",
     )
     expect(sansDonnees({ ...saison(), deplacementsLongs: { Remparts: ["eA"] } }, "deplacements")).toBeNull()
+  })
+})
+
+// Deux règles pour les équipes du lieu (ADR 006) -------------------------------------------
+describe("regleLieu", () => {
+  it("par défaut, chaque équipe du lieu y joue au moins un match", () => {
+    expect(saisonVide().regleDuLieu).toEqual({})
+    expect(regleLieu(saisonVide(), "Cazard")).toBe("au_moins_un")
+  })
+
+  it("lit la règle choisie", () => {
+    expect(regleLieu({ ...saisonVide(), regleDuLieu: { Cazard: "chaque_match" } }, "Cazard")).toBe("chaque_match")
   })
 })

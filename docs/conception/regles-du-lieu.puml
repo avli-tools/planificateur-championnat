@@ -1,0 +1,36 @@
+@startuml regles-du-lieu
+title Deux règles pour les équipes du lieu (ADR 006)
+skinparam componentStyle rectangle
+skinparam shadowing false
+skinparam component<<nouveau>> {
+  BackgroundColor #E6F6FD
+  BorderColor #5BC5F1
+}
+legend right
+  en cyan : nouveau ou changé par l'ADR 006
+endlegend
+
+package "Page" {
+  [EcranDates\ngrille : maisons (equipesDuLieu)\nchoix par lieu : regleDuLieu] <<nouveau>> as Dates
+  [saison.ts\nRegleLieu = au_moins_un | chaque_match\nretirer un lieu retire sa règle] <<nouveau>> as Saison
+}
+
+package "Python" {
+  [web.season_from_page\nmaisons → equipes_du_lieu\nou matchs_dans_le_lieu] <<nouveau>> as Web
+  [config.parse\nhome_teams, home_once] <<nouveau>> as Config
+  [solveur.local_constraints\nequipe_du_lieu (lieu, date)\nmatch_dans_le_lieu (équipe, lieu)] <<nouveau>> as Locales
+  [SeasonModel\nΣ jouer(t, d du lieu) ≥ k] <<nouveau>> as Modele
+  [validateur.violations\n« X ne joue aucun match à L »] <<nouveau>> as Valid
+  [diagnostic.quick_checks\nlieu sans date, indisponible partout,\ntrop de lieux, trop d'équipes] <<nouveau>> as Rapide
+  [diagnostic.without\nhome_once_exempt] <<nouveau>> as Without
+}
+
+Dates --> Saison
+Saison ..> Web : page JSON
+Web --> Config : YAML
+Config --> Locales
+Locales --> Modele
+Config --> Valid
+Config --> Rapide
+Without --> Config : Season sans les couples relâchés
+@enduml

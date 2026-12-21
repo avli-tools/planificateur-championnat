@@ -1,0 +1,24 @@
+@startuml activite-regle-du-lieu
+title Une maison, de la page au moteur (ADR 006)
+skinparam shadowing false
+start
+:Vincent pose une maison (équipe × lieu);
+if (Le lieu a-t-il une date ?) then (oui)
+  if (regleDuLieu[lieu]) then (chaque_match)
+    :equipes_du_lieu[lieu] += équipe;
+    :chaque match du lieu oppose\nune équipe de la liste;
+  else (au_moins_un, ou absent)
+    :matchs_dans_le_lieu[lieu] += équipe;
+    :l'équipe joue au moins un match\nà une date du lieu;
+  endif
+  if (Vérifications rapides) then (problème)
+    :message, sans lancer le calcul;
+    stop
+  else (rien d'évident)
+    :calcul ; si impossible, le diagnostic\npeut proposer d'ignorer la règle;
+  endif
+else (non)
+  :gardée dans la page,\nnon envoyée au moteur;
+endif
+stop
+@enduml

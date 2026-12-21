@@ -84,6 +84,10 @@
     "I joue 2 match(s) au lieu de 3.",
     "Le match fixé A – E – I du 01/11/2025 n'y est pas."
   ],
+  "matchs_dans_le_lieu": [
+    "15/09/2025 (Salle B) : le match A – E n'oppose aucune équipe du lieu (C, D).",
+    "D ne joue aucun match à Salle B."
+  ],
   "charge_sans_aide": [
     "A a 2 engagements en moins de 8 jours : 01/09/2025, 08/09/2025.",
     "C a 2 engagements en moins de 8 jours : 01/09/2025, 08/09/2025."

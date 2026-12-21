@@ -99,6 +99,29 @@ describe("grille des lieux", () => {
     expect(screen.getByText(/La grille apparaît dès qu'il y a au moins une équipe/)).toBeTruthy()
   })
 
+  it("un choix de règle pour chaque lieu utilisé qui a une maison, et pour lui seul (ADR 006)", async () => {
+    const u = userEvent.setup()
+    render(<Banc saison={{ ...depart(), equipesDuLieu: { Cazard: ["e-Orbe"], "Lieu sans date": ["e-Blonay"] } }} />)
+    const groupes = screen.getAllByRole("radiogroup", { name: /^Règle des équipes du lieu/ })
+    expect(groupes).toHaveLength(1)
+    expect(screen.getByRole("radiogroup", { name: "Règle des équipes du lieu à Cazard (Orbe)" })).toBe(groupes[0])
+    const auMoinsUn = within(groupes[0]).getByRole("radio", { name: "Chaque équipe du lieu y joue au moins un match" })
+    const chaque = within(groupes[0]).getByRole("radio", { name: "Chaque match y oppose une équipe du lieu" })
+    expect(auMoinsUn.getAttribute("aria-checked")).toBe("true")
+    await u.click(chaque)
+    expect(derniere.regleDuLieu).toEqual({ Cazard: "chaque_match" })
+    await u.click(caseDe("Orbe", "Cazard")) // la maison s'en va : plus de choix, la règle reste
+    expect(screen.queryAllByRole("radiogroup", { name: /^Règle des équipes du lieu/ })).toEqual([])
+    expect(derniere.regleDuLieu).toEqual({ Cazard: "chaque_match" })
+  })
+
+  it("retirer un lieu ajouté retire aussi sa règle", async () => {
+    const u = userEvent.setup()
+    render(<Banc saison={{ ...depart(), lieux: [...depart().lieux], regleDuLieu: { "Lieu sans date": "chaque_match", Cazard: "chaque_match" } }} />)
+    await u.click(screen.getByRole("button", { name: "Retirer le lieu Lieu sans date" }))
+    expect(derniere.regleDuLieu).toEqual({ Cazard: "chaque_match" })
+  })
+
   it("le mode d'emploi annonce l'ordre du cycle", () => {
     render(<Banc />)
     const decrit = document.getElementById(grille().getAttribute("aria-describedby") ?? "")

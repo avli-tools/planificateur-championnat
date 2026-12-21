@@ -33,6 +33,7 @@ TABS = {
     "lieux": "dates",
     "deplacements_longs": "dates",
     "equipes_du_lieu": "dates",
+    "matchs_dans_le_lieu": "dates",
     "indisponibilites": "contraintes",
     "presences_imposees": "contraintes",
     "rencontres_interdites": "contraintes",
@@ -157,6 +158,15 @@ def _page_to_data(page: dict) -> tuple[dict, Index, list[list[str]]]:
     # come back with a date there; until then the scheduler does not hear of them.
     used = {d.get("lieu") for d in dates}
 
+    # ADR 006: the rule of each venue sends its home teams to one key or the other.
+    rules = _expect(page.get("regleDuLieu", {}), dict, "regleDuLieu")
+    home: dict[str, dict[str, list[str]]] = {"chaque_match": {}, "au_moins_un": {}}
+    for venue, rule in rules.items():
+        if rule not in home:
+            raise PageError(f"lieu {venue} : règle inconnue {rule!r}")
+    for venue, ids in page["equipesDuLieu"].items():
+        home[rules.get(venue, "au_moins_un")][venue] = ids
+
     def by_venue(lists: dict[str, list[str]]) -> dict[str, list[str]]:
         return {
             venue: [team(t) for t in ids] for venue, ids in lists.items() if ids and venue in used
@@ -171,7 +181,8 @@ def _page_to_data(page: dict) -> tuple[dict, Index, list[list[str]]]:
         "rencontres_imposees": [[team(a), team(b)] for a, b in page["imposees"]],
         "matchs_fixes": [_fixed(f, three, page["avecAide"], date, team) for f in page["fixes"]],
         "deplacements_longs": by_venue(page["deplacementsLongs"]),
-        "equipes_du_lieu": by_venue(page["equipesDuLieu"]),
+        "equipes_du_lieu": by_venue(home["chaque_match"]),
+        "matchs_dans_le_lieu": by_venue(home["au_moins_un"]),
     }
     venues = {_date_text(d["texte"]): d["lieu"] for d in dates if d.get("lieu")}
     if venues:
