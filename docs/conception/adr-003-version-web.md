@@ -166,8 +166,19 @@ d'une exception levée dans un rappel (point 10).
      pendant une étape est donc valable et meilleur ; la valeur interne de
      HiGHS ne suffit pas, car elle peut sous-estimer la valeur mesurée
      (ADR 001).
-   - Vérification et mesure n'ont lieu que si `on_schedule` est fourni :
-     `Result.fixtures` et la ligne de commande restent inchangés.
+   - En fin d'étape, si la dernière solution de HiGHS n'est pas strictement
+     meilleure, une fois mesurée, que le dernier calendrier envoyé (le plus
+     souvent elle est égale, parfois moins bonne), `solve` garde le calendrier
+     envoyé : il devient `Result.fixtures`, l'étape est figée à sa valeur, et
+     l'étape suivante part de lui (`SeasonModel.start_from`). Elle n'est dite
+     prouvée que si cette valeur est celle que HiGHS a prouvée. Le résultat est
+     ainsi toujours le calendrier que la page affiche (correction du
+     21 décembre 2026 : une étape non prouvée rendait 170 alors que la page
+     avait affiché 172).
+   - La vérification et la comparaison de chaque solution n'ont lieu que si
+     `on_schedule` est fourni : la ligne de commande reste inchangée. Pour une
+     même graine, le résultat et les valeurs figées de la page peuvent donc
+     différer de ceux de la ligne de commande.
 
 10. **Rappels passés à chaque résolution.**
     - `Options` gagne `on_tick` (exclu de l'égalité et du hachage) et

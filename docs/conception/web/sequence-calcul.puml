@@ -1,5 +1,5 @@
 @startuml sequence-calcul-web
-title Un calcul dans la page : vérification, étapes, arrêt (ADR 003, état du 15 décembre 2026)
+title Un calcul dans la page : vérification, étapes, arrêt (ADR 003, état du 21 décembre 2026)
 autonumber
 actor "Responsable" as P
 participant "EcranCalcul" as E
@@ -42,7 +42,14 @@ loop chaque objectif i, tant que la deadline n'est pas passée
     end
   end
   R -> V : check, score du calendrier de fin d'étape
-  R -> Y : on_schedule si meilleur ; on_stage(Stage)
+  alt meilleur que le dernier envoyé
+    R -> Y : on_schedule(i, calendrier, prouvé ou non)
+    Y --> C : calendrier (valeurs, lignes avec identifiants, CSV, Markdown)
+  else le dernier envoyé est au moins aussi bon (ADR 001)
+    R -> R : garder le calendrier envoyé : résultat, valeur figée,\nprouvée seulement si égale à celle du solveur
+    R -> H : hint, via SeasonModel.start_from(calendrier envoyé)\n(point de départ de l'étape suivante)
+  end
+  R -> Y : on_stage(Stage)
   Y --> C : etape_finie (nom, valeur, prouvée)
 end
 alt calcul mené à son terme

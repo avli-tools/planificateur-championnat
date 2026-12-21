@@ -24,6 +24,11 @@ from planificateur.solveur import Outcome, SoftConstraint, local_constraints
 INF = math.inf
 
 
+def _column(var: Lin) -> int:
+    """The column of a variable created by ``new_var``."""
+    return next(iter(var.terms))
+
+
 class SeasonModel:
     def __init__(self, season: Season, backend: Backend, relax_local: bool = False):
         self.season = season
@@ -352,10 +357,37 @@ class SeasonModel:
         )
         if outcome.found:
             # The next solve starts from this schedule; the solver completes the rest.
-            decisions = [*self.x.values(), *self.a.values(), *self.bonus.values()]
-            columns = [next(iter(v.terms)) for v in decisions]
+            columns = [_column(v) for v in self._decisions()]
             self.backend.hint({c: round(self.backend.value(c)) for c in columns})
         return outcome
+
+    def _decisions(self) -> list[Lin]:
+        return [*self.x.values(), *self.a.values(), *self.bonus.values()]
+
+    def start_from(self, fixtures: list[Fixture]) -> None:
+        """The next solve starts from this schedule instead of the last solution.
+
+        ``fixtures`` comes from this model (``fixtures`` or ``fixtures_from``): a schedule
+        the solver found earlier, kept because it measures at least as well (ADR 003,
+        point 9).
+        """
+        season = self.season
+        group = {tuple(season.teams[t] for t in g): i for i, g in enumerate(self.groups)}
+        date = {day: d for d, day in enumerate(season.dates)}
+        played, helped, matches = set(), set(), dict.fromkeys(season.teams, 0)
+        for f in fixtures:
+            names = (f.team1, f.team2) if f.team3 is None else (f.team1, f.team2, f.team3)
+            played.add((group[names], date[f.date]))
+            if f.helper:
+                helped.add((self.team_index[f.helper], date[f.date]))
+            for name in names:
+                matches[name] += 1
+        values = {_column(v): int(key in played) for key, v in self.x.items()}
+        values |= {_column(v): int(key in helped) for key, v in self.a.items()}
+        # Each team plays m + bonus[t] matches (see the constraint in __init__).
+        m = season.matches_per_team
+        values |= {_column(v): matches[season.teams[t]] - m for t, v in self.bonus.items()}
+        self.backend.hint(values)
 
     def _on(self, expr: Lin) -> bool:
         return (

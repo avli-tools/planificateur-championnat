@@ -30,7 +30,9 @@ class Stage:
     name: str
     label: str
     value: float  # measured on the schedule by the validator (ADR 001)
-    solver_value: float  # the model's objective, same unit: equal to value when proven
+    # The model's objective on the solver's last solution, same unit; equal to value
+    # when proven. Not the kept schedule's when the page's is kept (ADR 003, point 9).
+    solver_value: float
     proven: bool  # True when the solver proved this value optimal
 
 
@@ -109,12 +111,22 @@ class _Reporter:
         self.sent = fixtures
         self.send(i, fixtures, proven)
 
-    def offer(self, i: int, fixtures: list[Fixture], proven: bool) -> None:
+    def offer(self, i: int, fixtures: list[Fixture], proven: bool) -> bool:
+        """Send the schedule if it is strictly better; True when it was sent."""
         self._check(fixtures)
         key = self._key(fixtures)
         if self.best is None or key < self.best:
             self.best, self.sent = key, fixtures
             self.send(i, fixtures, proven)
+            return True
+        return False
+
+
+def _measure(season: Season, name: str, divisor: int, fixtures: list[Fixture]) -> float:
+    """The objective measured on the schedule: a solver's objective may understate an
+    unproven solution (ADR 001). Rounded to an integer in the solver's units."""
+    value = validateur.score(season, fixtures)[name]
+    return round(value * divisor) / divisor
 
 
 def solve(
@@ -182,11 +194,19 @@ def solve(
             result.status = "faisable"  # keep the previous stage's schedule
             break
         fixtures = model.fixtures()
-        # Measured on the schedule: a solver's objective may understate an unproven solution.
-        divisor = criterion.divisor(season)
-        measured = validateur.score(season, fixtures)[name]
-        value = round(measured * divisor) / divisor  # an integer in the solver's units
         proven = outcome.status == "optimal"
+        divisor = criterion.divisor(season)
+        value = _measure(season, name, divisor, fixtures)
+        if reporter and not reporter.offer(i, fixtures, proven):
+            # The solver's last schedule is not strictly better than the one the page
+            # shows: often equal, sometimes worse once measured (ADR 001). Keep the
+            # page's: the result is the schedule shown, the stage is frozen at its value
+            # and the next stage starts from it.
+            fixtures = reporter.sent
+            kept = _measure(season, name, divisor, fixtures)
+            proven = proven and kept == value  # the proof is about the solver's last one
+            value = kept
+            model.start_from(fixtures)
         carry = max(0.0, budget - elapsed) if proven else 0.0
         if not proven:
             result.status = "faisable"
@@ -195,8 +215,6 @@ def solve(
         )
         reached.append(name)
         result.fixtures = fixtures
-        if reporter:
-            reporter.offer(i, fixtures, proven)
         stage_done(result.stages[-1])
         # Freeze this objective before optimizing the next one.
         bound = round(value * divisor)

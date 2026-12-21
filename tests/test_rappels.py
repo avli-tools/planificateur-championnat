@@ -8,10 +8,11 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from conftest import make_season
+from conftest import bonus_season, make_season, trio_season
 
 from planificateur import config, objectifs, solveur, validateur
 from planificateur.resolution import SOLVERS, Options, solve
+from planificateur.solveur import Outcome
 from planificateur.validateur import check, score
 
 
@@ -103,6 +104,34 @@ def test_fixtures_from_reads_a_schedule_without_touching_the_last_solution():
     assert model.fixtures() == final
 
 
+@pytest.mark.parametrize("solver", SOLVERS)
+@pytest.mark.parametrize("case", ["bonus", "trio"])
+def test_start_from_a_schedule_gives_the_values_of_the_solution_it_came_from(solver, case):
+    if case == "bonus":
+        # Two bonus teams, solved for their bonus matches: bonus decisions worth 1.
+        season, name = bonus_season(bonus=["A", "C"]), "matchs_bonus"
+    else:
+        season = trio_season(bonus=["A"])  # three teams per match
+        name = objectifs.active(season)[0]
+    model = solveur.build(season, solver)
+    criterion = objectifs.CRITERIA[name]
+    options = Options(time_limit=10, workers=4, solver=solver)
+    assert model.optimize(criterion.build(model), criterion.maximize, options).found
+    hints = []
+    model.backend.hint = hints.append
+    model.start_from(model.fixtures())
+    (values,) = hints
+    decisions = [*model.x.values(), *model.a.values(), *model.bonus.values()]
+    expected = {
+        column: round(model.backend.value(column))
+        for column in (next(iter(v.terms)) for v in decisions)
+    }
+    assert values == expected
+    if case == "bonus":
+        bonus = [expected[next(iter(v.terms))] for v in model.bonus.values()]
+        assert 1 in bonus, "a bonus decision must be set for the test to cover it"
+
+
 # --- resolution.solve ---------------------------------------------------------------
 
 
@@ -136,6 +165,88 @@ def test_schedules_sent_are_valid_and_strictly_better_on_their_stage(solver):
             assert key(season, names[:i], fixtures) < key(season, names[:i], previous)
         previous = fixtures
     assert result.found
+    # The result is the schedule the page shows last, never another one.
+    assert result.fixtures is sent[-1][1]
+
+
+class WorseLastSolution:
+    """The real model, except that its first stage with an objective ends on a schedule
+    worse, once measured, than one it found during that stage: HiGHS can, when its
+    expression understates the measured value of an unproven solution (ADR 001).
+
+    Limit: the worse schedule is any feasible one, so its solver value is not the
+    incumbent's as with HiGHS; only the path through ``solve`` is reproduced. ``status``
+    is the outcome the stage claims.
+    """
+
+    def __init__(self, model, status):
+        self.model, self.status = model, status
+        self.done = False
+        self.last = None  # the schedule fixtures() gives instead of the model's
+        self.worse = self.better = None
+        self.starts = []  # schedules given to start_from
+
+    def __getattr__(self, name):
+        return getattr(self.model, name)
+
+    def optimize(self, expr, maximize, options, on_solution=None):
+        self.last = None
+        if expr is None or self.done:
+            return self.model.optimize(expr, maximize, options, on_solution)
+        self.done = True
+        self.model.optimize(None, True, options)  # any schedule: a poor one
+        self.worse = self.model.fixtures()
+        outcome = self.model.optimize(expr, maximize, options)
+        self.better = self.model.fixtures()
+        backend = self.model.backend
+        on_solution([backend.value(c) for c in range(backend.n_cols)])
+        self.last = self.worse
+        return Outcome(self.status, outcome.value)
+
+    def fixtures(self):
+        return self.last if self.last is not None else self.model.fixtures()
+
+    def start_from(self, fixtures):
+        self.starts.append(fixtures)
+        self.model.start_from(fixtures)
+
+
+@pytest.mark.parametrize("status", ["faisable", "optimal"])
+def test_a_stage_keeps_the_better_schedule_the_page_shows(monkeypatch, status):
+    season = make_season()
+    season = replace(season, objectives=objectifs.active(season)[:2])
+    first, second = season.objectives
+    models = []
+    real_build = solveur.build
+
+    def build(season, solver, relax_local=False):
+        models.append(WorseLastSolution(real_build(season, solver, relax_local), status))
+        return models[-1]
+
+    monkeypatch.setattr(solveur, "build", build)
+    sent = []
+    result = solve(
+        season,
+        Options(time_limit=5, solver="highs"),
+        on_schedule=lambda i, fixtures, proven: sent.append((i, fixtures)),
+    )
+    (model,) = models
+    better = score(season, model.better)[first]
+    assert objectifs.CRITERIA[first].maximize
+    assert better > score(season, model.worse)[first], "the case needs a worse last solution"
+    assert [s.name for s in result.stages] == [first, second]
+    stage = result.stages[0]
+    assert stage.value == better
+    # With "optimal", the stand-in for the real case: the kept schedule is better on an
+    # earlier stage and worse on this one, whose proof is about the solver's last
+    # schedule, not the kept one.
+    assert not stage.proven
+    # The second stage starts from the kept schedule, frozen at its value, and never
+    # gives it back.
+    assert model.starts[0] == model.better
+    assert score(season, result.fixtures)[first] == better
+    assert result.fixtures is sent[-1][1]
+    assert check(season, result.fixtures) == []
 
 
 def key(season, names, fixtures):
