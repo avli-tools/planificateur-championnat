@@ -1,0 +1,44 @@
+@startuml activite-tirer-contraintes
+title tirerContraintes(s, graine, quantites) (21 décembre 2026)
+skinparam shadowing false
+start
+:refuser des bornes inversées, et toute quantité négative ou non entière;
+:copier la saison (l'entrée n'est jamais modifiée,
+les contraintes déjà saisies sont gardées);
+:générateur pseudo-aléatoire initialisé par la graine (mulberry32);
+partition Indisponibilités {
+  :pour chaque équipe, tirer entre min et max dates parmi ses cases vides,
+  hors dates de ses matchs fixés et hors dates d'un lieu
+  dont elle est l'équipe avec la règle « chaque_match »;
+}
+partition "Équipes du lieu" {
+  :pour chaque équipe du lieu, si elle est indisponible
+  à toutes les dates de son lieu, retirer une des indisponibilités
+  tirées à ces dates (jamais une indisponibilité saisie);
+}
+partition "Déplacements longs" {
+  :tirer des équipes distinctes, chacune vers un lieu de lieuxLointains
+  qui a des dates, dont elle n'est pas équipe du lieu
+  et où elle n'a pas déjà un J;
+}
+partition "Présences imposées (J)" {
+  :parcourir les équipes dans un ordre tiré au hasard;
+  :pour chacune, une date obligatoire (pas de réserve), sur une case vide,
+  sans J d'une autre équipe, hors d'un lieu en déplacement long;
+  if (aucune date possible ?) then (oui)
+    :passer à l'équipe suivante;
+  endif
+  :jusqu'au nombre de J demandé;
+}
+partition Rencontres {
+  :mélanger les paires d'équipes qui ne sont ni interdites ni imposées;
+  :les premières sont interdites, les suivantes imposées;
+}
+note right
+  une quantité trop grande
+  donne moins de contraintes,
+  sans erreur
+end note
+:rendre la nouvelle saison;
+stop
+@enduml

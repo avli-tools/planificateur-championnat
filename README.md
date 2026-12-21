@@ -178,6 +178,7 @@ Les tests couvrent chaque contrainte (un cas qui réussit, un cas qui échoue), 
 - [x] Exporter le calendrier (Markdown, CSV)
 - [x] Expliquer les cas impossibles
 - [x] Reprendre la saison 2025-2026 comme cas de test (exemple anonymisé)
+- [x] Accueil web : un exemple par ligue, d'après la saison 2025-2026
 - [x] Générer le calendrier 2026-2027
 - [ ] Vérifier un calendrier retouché à la main (`planificateur verifier saison.yaml calendrier.csv`)
 - [ ] Accélérer la preuve d'optimalité des objectifs de départage

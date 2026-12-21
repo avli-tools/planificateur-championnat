@@ -4,10 +4,10 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Toaster } from "@/components/ui/sonner"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { saisonExemple } from "@/lib/exemple"
 import { decoder, encoder } from "@/lib/partage"
 import { normaliserSaison, saisonVide, valider, type Onglet, type Saison } from "@/lib/saison"
 import { Verrou } from "@/lib/verrou"
+import { Accueil } from "@/ecrans/accueil"
 import { EcranCalcul, type TypeEtat } from "@/ecrans/calcul"
 import { EcranContraintes } from "@/ecrans/contraintes"
 import { EcranDates } from "@/ecrans/dates"
@@ -27,29 +27,6 @@ const TITRE = "Planificateur de championnat — AVLI"
 // États où un calendrier vient d'être calculé : le quitter sans le télécharger le perd.
 // Un calendrier « garde » est déjà enregistré dans le navigateur.
 const RESULTATS: TypeEtat[] = ["termine", "arrete"]
-
-function Accueil({ choisir }: { choisir: (s: Saison) => void }) {
-  return (
-    <section className="space-y-4" aria-labelledby="accueil">
-      <h2 id="accueil" className="text-xl">Par quoi commencer ?</h2>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <button type="button" onClick={() => choisir(saisonVide())}
-          className="rounded-lg border-2 border-avli-noir p-4 text-left hover:bg-accent">
-          <span className="block font-heading text-lg">Nouvelle saison</span>
-          <span className="text-sm">Une page vide : vous saisissez vos équipes, vos dates et vos règles.</span>
-        </button>
-        <button type="button" onClick={() => choisir(saisonExemple())}
-          className="rounded-lg border-2 border-border p-4 text-left hover:bg-accent">
-          <span className="block font-heading text-lg">Partir de l'exemple</span>
-          <span className="text-sm">La Ligue A 2025-2026, avec des noms d'équipes fictifs, pour découvrir l'outil.</span>
-        </button>
-      </div>
-      <p className="text-sm text-muted-foreground">
-        Pour reprendre une saison partagée, ouvrez simplement le lien reçu.
-      </p>
-    </section>
-  )
-}
 
 export default function App() {
   const [saison, setSaison] = useState<Saison | null>(null)

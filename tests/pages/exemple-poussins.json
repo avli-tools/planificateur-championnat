@@ -1,0 +1,166 @@
+{
+  "nom": "Poussins 2025-2026 — exemple, contraintes tirées au hasard",
+  "matchsParEquipe": 3,
+  "avecAide": false,
+  "aidesAuPlusJuste": false,
+  "aidesParEquipe": 1,
+  "chargeMatchs": {
+    "maximum": 2,
+    "jours": 31
+  },
+  "chargeEngagements": {
+    "maximum": 3,
+    "jours": 7
+  },
+  "plafondEcart": 21,
+  "equipes": [
+    {
+      "id": "e0",
+      "nom": "Belvédère",
+      "bonus": false
+    },
+    {
+      "id": "e1",
+      "nom": "Béthusy",
+      "bonus": false
+    },
+    {
+      "id": "e2",
+      "nom": "Crissier",
+      "bonus": false
+    },
+    {
+      "id": "e3",
+      "nom": "Élysée",
+      "bonus": false
+    },
+    {
+      "id": "e4",
+      "nom": "Grandson",
+      "bonus": false
+    },
+    {
+      "id": "e5",
+      "nom": "IS-Kids",
+      "bonus": false
+    },
+    {
+      "id": "e6",
+      "nom": "Préverenges",
+      "bonus": false
+    },
+    {
+      "id": "e7",
+      "nom": "Prilly",
+      "bonus": false
+    },
+    {
+      "id": "e8",
+      "nom": "Villamont/St-Roch",
+      "bonus": false
+    }
+  ],
+  "lieux": [
+    "Cazard",
+    "Aula de l'Élysée"
+  ],
+  "dates": [
+    {
+      "id": "d0",
+      "texte": "28/02/2026",
+      "lieu": "Cazard",
+      "matchs": 2,
+      "reserve": false
+    },
+    {
+      "id": "d1",
+      "texte": "07/03/2026",
+      "lieu": "Cazard",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d2",
+      "texte": "14/03/2026",
+      "lieu": "Aula de l'Élysée",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d3",
+      "texte": "21/03/2026",
+      "lieu": "Cazard",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d4",
+      "texte": "28/03/2026",
+      "lieu": "Cazard",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d5",
+      "texte": "25/04/2026",
+      "lieu": "Cazard",
+      "matchs": 2,
+      "reserve": false
+    },
+    {
+      "id": "d6",
+      "texte": "09/05/2026",
+      "lieu": "Cazard",
+      "matchs": 1,
+      "reserve": false
+    }
+  ],
+  "equipesDuLieu": {},
+  "regleDuLieu": {},
+  "deplacementsLongs": {
+    "Aula de l'Élysée": [
+      "e5"
+    ]
+  },
+  "cases": {
+    "e0|d5": "indisponible",
+    "e1|d2": "indisponible",
+    "e2|d4": "indisponible",
+    "e3|d6": "indisponible",
+    "e4|d6": "indisponible",
+    "e5|d6": "indisponible",
+    "e6|d5": "indisponible",
+    "e7|d4": "indisponible",
+    "e8|d0": "indisponible",
+    "e3|d3": "joue",
+    "e1|d4": "joue"
+  },
+  "interdites": [
+    [
+      "e3",
+      "e6"
+    ]
+  ],
+  "imposees": [
+    [
+      "e1",
+      "e3"
+    ]
+  ],
+  "fixes": [],
+  "objectifs": [
+    "matchs_bonus",
+    "ecart_matchs",
+    "ecart_matchs_equipes",
+    "varier_adversaires",
+    "deplacements",
+    "jours",
+    "nouvelles_affiches",
+    "regularite",
+    "ecart_engagements",
+    "ecart_engagements_equipes"
+  ],
+  "duree": "approfondi",
+  "saisonPrecedente": null,
+  "equipesParMatch": 3
+}
