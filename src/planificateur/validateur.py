@@ -211,6 +211,12 @@ def violations(season: Season, fixtures: list[Fixture]) -> list[Violation]:
                 [f.date],
             )
 
+    # ADR 006: each team of matchs_dans_le_lieu plays at least one match at the venue.
+    for team, venue in season.home_once_couples():
+        dates = season.venue_dates_of(venue)
+        if not any(f.date in dates and team in f.teams for f in fixtures):
+            add(f"{team} ne joue aucun match à {venue}.", [team], list(dates))
+
     # A match (a pair, or a trio) is played at most once; forbidden pairs are never in
     # the same match, required pairs at least once (ADR 005: pairs inside a trio count).
     def ordered(group: frozenset) -> list[str]:

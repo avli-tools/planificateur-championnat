@@ -218,6 +218,12 @@ class SeasonModel:
             for g, group in enumerate(self.groups):
                 if not home & set(group):
                     self.add(self.x[g, d] + kept, -INF, 1)
+        elif kind == "match_dans_le_lieu":
+            # ADR 006: the team plays at least one match on a date of the venue.
+            team, venue = item
+            t = self.team_index[team]
+            dates = [self.date_index[date] for date in self.season.venue_dates_of(venue)]
+            self.add(total(self.play(t, d) for d in dates) - kept, 0, INF)
         else:
             raise ValueError(f"Contrainte locale inconnue : {kind}")
 

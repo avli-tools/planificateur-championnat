@@ -57,6 +57,7 @@ _TOP_LEVEL_KEYS = (
     "lieux",
     "deplacements_longs",
     "equipes_du_lieu",
+    "matchs_dans_le_lieu",
     "saison_precedente",
 )
 _PARAMETER_KEYS = (
@@ -129,6 +130,9 @@ class Season:
     long_trips: frozenset[tuple[str, str]] = field(default_factory=frozenset)
     home_team_table: tuple[tuple[str, frozenset[str]], ...] = ()
     home_exempt: frozenset[tuple[str, dt.date]] = field(default_factory=frozenset)
+    # ADR 006: venue → teams that play at least one match there; (team, venue) relaxed.
+    home_once_table: tuple[tuple[str, frozenset[str]], ...] = ()
+    home_once_exempt: frozenset[tuple[str, str]] = field(default_factory=frozenset)
     previous_pairs: frozenset[frozenset[str]] = field(default_factory=frozenset)
     warnings: tuple[str, ...] = ()
     match_size: int = 2  # teams per match: 2, or 3 (no helper team then)
@@ -156,6 +160,22 @@ class Season:
     @property
     def home_teams(self) -> dict[str, frozenset[str]]:
         return dict(self.home_team_table)
+
+    @property
+    def home_once(self) -> dict[str, frozenset[str]]:
+        return dict(self.home_once_table)
+
+    def home_once_couples(self) -> list[tuple[str, str]]:
+        """The (team, venue) couples to play there, not relaxed: by venue, then team order."""
+        return [
+            (team, venue)
+            for venue, teams in self.home_once_table
+            for team in sorted(teams, key=self.teams.index)
+            if (team, venue) not in self.home_once_exempt
+        ]
+
+    def venue_dates_of(self, venue: str) -> tuple[dt.date, ...]:
+        return tuple(date for date in self.dates if self.venue(date) == venue)
 
     @property
     def has_helpers(self) -> bool:
@@ -388,15 +408,22 @@ class _Parser:
         home_teams = self._in("equipes_du_lieu")._parse_by_venue(
             self.data.get("equipes_du_lieu"), "equipes_du_lieu", venues
         )
+        home_once = self._in("matchs_dans_le_lieu")._parse_by_venue(
+            self.data.get("matchs_dans_le_lieu"), "matchs_dans_le_lieu", venues
+        )
         previous = self._in("saison_precedente")._parse_previous(self.data.get("saison_precedente"))
 
         if self.errors:
             raise ConfigError(self.errors, self.sections)
 
         name = self.data.get("saison")
-        by_venue: dict[str, set[str]] = {}
-        for team, venue in home_teams:
-            by_venue.setdefault(venue, set()).add(team)
+
+        def by_venue(couples) -> tuple[tuple[str, frozenset[str]], ...]:
+            table: dict[str, set[str]] = {}
+            for team, venue in couples:
+                table.setdefault(venue, set()).add(team)
+            return tuple(sorted((v, frozenset(t)) for v, t in table.items()))
+
         season = Season(
             name=str(name) if name is not None else "Saison",
             teams=tuple(self.teams),
@@ -417,7 +444,8 @@ class _Parser:
             default_venue=default_venue,
             venue_dates=tuple(sorted(venue_dates.items())),
             long_trips=frozenset(long_trips),
-            home_team_table=tuple(sorted((v, frozenset(t)) for v, t in by_venue.items())),
+            home_team_table=by_venue(home_teams),
+            home_once_table=by_venue(home_once),
             previous_pairs=frozenset(previous),
             warnings=tuple(self.warnings),
         )

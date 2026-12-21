@@ -69,6 +69,9 @@ deplacements_longs:                      # lieu → équipes à y éviter
 
 equipes_du_lieu:                         # lieu → au moins une par match
   Salle des Remparts: [Brunch à la ferme, Captain Neo]
+
+matchs_dans_le_lieu:                     # lieu → chacune y joue au moins un
+  Aula de l'Élysée: [Élysée]             # match (ADR 006)
 ```
 
 - Chaque date a un lieu : celui de `lieux › dates`, sinon `par_defaut`.
@@ -80,8 +83,25 @@ equipes_du_lieu:                         # lieu → au moins une par match
   est impossible, le diagnostic peut proposer de l'ignorer pour une date
   donnée, comme une indisponibilité. Vérification rapide : toutes les équipes
   de la liste indisponibles à une date de ce lieu.
-- Lieu inconnu dans `deplacements_longs` ou `equipes_du_lieu`, équipe inconnue,
-  date hors saison : configuration invalide, avec suggestion.
+- `matchs_dans_le_lieu` (ADR 006, décidé le 21 décembre 2026) : contrainte
+  obligatoire. Chaque équipe de la liste joue au moins un match à une date du
+  lieu (aider ne compte pas). Relâchable par couple (équipe, lieu).
+  Vérifications rapides : lieu sans date, équipe indisponible à toutes les
+  dates du lieu, plus de lieux que de matchs pour une équipe, plus d'équipes
+  que de places dans le lieu.
+- Dans la page web (décidé le 21 décembre 2026), une case équipe × lieu passe
+  par trois états : aucune indication, déplacement long, puis équipe du lieu.
+  Une équipe n'est donc jamais à la fois équipe du lieu et en déplacement long
+  pour le même lieu. Sous la grille, chaque lieu qui a une équipe du lieu
+  choisit sa règle : « au moins un match » (`matchs_dans_le_lieu`, par défaut)
+  ou « chaque match » (`equipes_du_lieu`).
+- Une indication posée dans la page sur un lieu qui n'a plus aucune date (de
+  réserve comprise) reste dans la saison, hors de la grille, et revient si une
+  date y retourne. La page ne l'envoie pas au moteur : elle ne rend donc pas la
+  configuration invalide, et l'objectif `deplacements` ne la compte pas.
+- Lieu inconnu dans `deplacements_longs`, `equipes_du_lieu` ou
+  `matchs_dans_le_lieu`, équipe inconnue, date hors saison : configuration
+  invalide, avec suggestion.
 - Exports Markdown et CSV : colonne `Lieu` après la date. Les fichiers générés
   par la version précédente (sans colonne `Lieu`) restent reconnus comme
   générés par l'outil, donc peuvent être remplacés.

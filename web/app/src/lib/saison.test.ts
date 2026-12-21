@@ -2,9 +2,13 @@ import { describe, expect, it } from "vitest"
 import {
   aideEffective,
   basculerDate,
+  changerEtatLieu,
   choisirEquipesParMatch,
+  etatLieu,
+  lieuxUtilises,
   lireAffiches,
   normaliserSaison,
+  regleLieu,
   ORDRE_PAR_DEFAUT,
   retirerEquipe,
   saisonVide,
@@ -160,5 +164,93 @@ describe("matchs à trois équipes", () => {
     expect(lireAffiches(csv)).toEqual([["A", "B"], ["A", "C"], ["B", "C"], ["A", "D"], ["C", "D"], ["E", "F"]])
     expect(lireAffiches("Date;Équipe 1;Équipe 2\n01/09;A;B\n02/09;B;A\n")).toEqual([["A", "B"]])
     expect(lireAffiches("Date;Équipe 1;Équipe 2;Équipe 3\n01/09;A;A;B\n")).toEqual([["A", "B"]])
+  })
+})
+
+// Équipes du lieu et déplacements longs : une case, trois états (21 décembre 2026) ----------
+describe("etatLieu et changerEtatLieu", () => {
+  const base = (): Saison => ({
+    ...saisonVide(),
+    equipes: ["A", "B"].map((n) => ({ id: `e${n}`, nom: n, bonus: false })),
+    lieux: ["Cazard", "Remparts"],
+  })
+
+  it("une équipe sans indication n'est dans aucune liste", () => {
+    expect(etatLieu(base(), "eA", "Cazard")).toBe("")
+  })
+
+  it("lit le déplacement long et l'équipe du lieu", () => {
+    const s = { ...base(), deplacementsLongs: { Cazard: ["eA"] }, equipesDuLieu: { Remparts: ["eA"] } }
+    expect(etatLieu(s, "eA", "Cazard")).toBe("deplacement")
+    expect(etatLieu(s, "eA", "Remparts")).toBe("domicile")
+    expect(etatLieu(s, "eB", "Cazard")).toBe("")
+  })
+
+  it("passer en équipe du lieu retire le déplacement long du même lieu, et lui seul", () => {
+    const s0 = { ...base(), deplacementsLongs: { Cazard: ["eA", "eB"], Remparts: ["eA"] } }
+    const s = changerEtatLieu(s0, "eA", "Cazard", "domicile")
+    expect(s.equipesDuLieu).toEqual({ Cazard: ["eA"] })
+    expect(s.deplacementsLongs).toEqual({ Cazard: ["eB"], Remparts: ["eA"] })
+  })
+
+  it("passer en déplacement long retire l'équipe du lieu", () => {
+    const s0 = { ...base(), equipesDuLieu: { Cazard: ["eA", "eB"] } }
+    const s = changerEtatLieu(s0, "eA", "Cazard", "deplacement")
+    expect(s.equipesDuLieu).toEqual({ Cazard: ["eB"] })
+    expect(s.deplacementsLongs).toEqual({ Cazard: ["eA"] })
+  })
+
+  it("revenir à vide retire l'équipe des deux listes et ne laisse pas de liste vide", () => {
+    const s0 = { ...base(), equipesDuLieu: { Cazard: ["eA"] }, deplacementsLongs: { Remparts: ["eB"] } }
+    const s = changerEtatLieu(s0, "eA", "Cazard", "")
+    expect(s.equipesDuLieu).toEqual({})
+    expect(s.deplacementsLongs).toEqual({ Remparts: ["eB"] })
+  })
+
+  it("ne modifie pas la saison reçue", () => {
+    const s0 = { ...base(), deplacementsLongs: { Cazard: ["eA"] } }
+    changerEtatLieu(s0, "eA", "Cazard", "domicile")
+    expect(s0.deplacementsLongs).toEqual({ Cazard: ["eA"] })
+    expect(s0.equipesDuLieu).toEqual({})
+  })
+
+  it("garde l'ordre des équipes déjà listées et n'ajoute pas de doublon", () => {
+    const s0 = { ...base(), equipesDuLieu: { Cazard: ["eB", "eA"] } }
+    expect(changerEtatLieu(s0, "eA", "Cazard", "domicile").equipesDuLieu).toEqual({ Cazard: ["eB", "eA"] })
+  })
+})
+
+describe("lieux utilisés", () => {
+  const saison = (): Saison => ({
+    ...saisonVide(),
+    equipes: [{ id: "eA", nom: "A", bonus: false }],
+    dates: [
+      { id: "d1", texte: "16/01/2027", lieu: "Cazard", matchs: 1, reserve: false },
+      { id: "d2", texte: "21/04/2027", lieu: "Remparts", matchs: 1, reserve: true },
+      { id: "d3", texte: "24/04/2027", lieu: "Cazard", matchs: 1, reserve: false },
+    ],
+  })
+
+  it("une fois chacun, dans l'ordre des dates, dates de réserve comprises", () => {
+    expect(lieuxUtilises(saison())).toEqual(["Cazard", "Remparts"])
+  })
+
+  it("un déplacement long sur un lieu sans date ne donne pas de données à l'objectif, comme en Python", () => {
+    expect(sansDonnees({ ...saison(), deplacementsLongs: { Ailleurs: ["eA"] } }, "deplacements")).toBe(
+      "aucun déplacement long indiqué (onglet Dates et lieux)",
+    )
+    expect(sansDonnees({ ...saison(), deplacementsLongs: { Remparts: ["eA"] } }, "deplacements")).toBeNull()
+  })
+})
+
+// Deux règles pour les équipes du lieu (ADR 006) -------------------------------------------
+describe("regleLieu", () => {
+  it("par défaut, chaque équipe du lieu y joue au moins un match", () => {
+    expect(saisonVide().regleDuLieu).toEqual({})
+    expect(regleLieu(saisonVide(), "Cazard")).toBe("au_moins_un")
+  })
+
+  it("lit la règle choisie", () => {
+    expect(regleLieu({ ...saisonVide(), regleDuLieu: { Cazard: "chaque_match" } }, "Cazard")).toBe("chaque_match")
   })
 })

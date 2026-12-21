@@ -127,6 +127,16 @@ def _cases():
             ),
             [*TRIO_VALID[:8], trio("29/11/2025", "C", "A", "B")],
         ),
+        # ADR 006: a home team that never plays at its venue, after the rule of every
+        # match at the venue.
+        "matchs_dans_le_lieu": (
+            make_season(
+                lieux={"dates": {"15/09/2025": "Salle B", "22/09/2025": "Salle B"}},
+                equipes_du_lieu={"Salle B": ["C", "D"]},
+                matchs_dans_le_lieu={"Salle B": ["D", "E"]},
+            ),
+            VALID,
+        ),
         # Engagement load in a league without helpers.
         "charge_sans_aide": (
             replace(variable_season(), engagement_load=config.Load(1, 8)),

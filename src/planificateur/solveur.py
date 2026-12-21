@@ -21,7 +21,7 @@ class SoftConstraint:
     """A local constraint that the diagnostic may drop."""
 
     kind: str  # "indisponibilite", "presence", "rencontre_interdite", "rencontre_imposee",
-    # "match_fixe" or "equipe_du_lieu"
+    # "match_fixe", "equipe_du_lieu" or "match_dans_le_lieu" (ADR 006)
     item: object  # the (team, date), pair or FixedMatch from the Season
     description: str
 
@@ -81,6 +81,12 @@ def local_constraints(season: Season) -> list[SoftConstraint]:
                     f"({teams})",
                 )
             )
+    for team, venue in season.home_once_couples():
+        result.append(
+            SoftConstraint(
+                "match_dans_le_lieu", (team, venue), f"{team} joue au moins un match à {venue}"
+            )
+        )
     return result
 
 

@@ -1,0 +1,306 @@
+{
+  "nom": "Ligue A 2025-2026 — exemple, contraintes tirées au hasard",
+  "matchsParEquipe": 4,
+  "avecAide": true,
+  "aidesAuPlusJuste": false,
+  "aidesParEquipe": 2,
+  "chargeMatchs": {
+    "maximum": 2,
+    "jours": 31
+  },
+  "chargeEngagements": {
+    "maximum": 3,
+    "jours": 7
+  },
+  "plafondEcart": 21,
+  "equipes": [
+    {
+      "id": "e0",
+      "nom": "Brunch à la ferme",
+      "bonus": false
+    },
+    {
+      "id": "e1",
+      "nom": "Captain Neo",
+      "bonus": false
+    },
+    {
+      "id": "e2",
+      "nom": "GIN",
+      "bonus": false
+    },
+    {
+      "id": "e3",
+      "nom": "HeiDi",
+      "bonus": false
+    },
+    {
+      "id": "e4",
+      "nom": "L'Échappée Belle",
+      "bonus": false
+    },
+    {
+      "id": "e5",
+      "nom": "La Clim",
+      "bonus": false
+    },
+    {
+      "id": "e6",
+      "nom": "La Gilberte",
+      "bonus": false
+    },
+    {
+      "id": "e7",
+      "nom": "Les Bleu·e·x·s",
+      "bonus": false
+    },
+    {
+      "id": "e8",
+      "nom": "PIP",
+      "bonus": false
+    },
+    {
+      "id": "e9",
+      "nom": "Rictus Impra",
+      "bonus": false
+    },
+    {
+      "id": "e10",
+      "nom": "U'Nyon",
+      "bonus": false
+    }
+  ],
+  "lieux": [
+    "Cazard",
+    "Salle des Remparts, La Tour-de-Peilz",
+    "Aula du Belvédère",
+    "Aula de l'Élysée"
+  ],
+  "dates": [
+    {
+      "id": "d0",
+      "texte": "27/11/2025",
+      "lieu": "Cazard",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d1",
+      "texte": "04/12/2025",
+      "lieu": "Cazard",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d2",
+      "texte": "05/12/2025",
+      "lieu": "Cazard",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d3",
+      "texte": "06/12/2025",
+      "lieu": "Cazard",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d4",
+      "texte": "08/01/2026",
+      "lieu": "Cazard",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d5",
+      "texte": "10/01/2026",
+      "lieu": "Cazard",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d6",
+      "texte": "22/01/2026",
+      "lieu": "Cazard",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d7",
+      "texte": "24/01/2026",
+      "lieu": "Cazard",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d8",
+      "texte": "29/01/2026",
+      "lieu": "Salle des Remparts, La Tour-de-Peilz",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d9",
+      "texte": "31/01/2026",
+      "lieu": "Salle des Remparts, La Tour-de-Peilz",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d10",
+      "texte": "02/02/2026",
+      "lieu": "Aula du Belvédère",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d11",
+      "texte": "03/02/2026",
+      "lieu": "Aula du Belvédère",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d12",
+      "texte": "05/02/2026",
+      "lieu": "Aula du Belvédère",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d13",
+      "texte": "26/02/2026",
+      "lieu": "Cazard",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d14",
+      "texte": "05/03/2026",
+      "lieu": "Cazard",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d15",
+      "texte": "12/03/2026",
+      "lieu": "Aula de l'Élysée",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d16",
+      "texte": "13/03/2026",
+      "lieu": "Aula de l'Élysée",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d17",
+      "texte": "19/03/2026",
+      "lieu": "Cazard",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d18",
+      "texte": "21/03/2026",
+      "lieu": "Cazard",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d19",
+      "texte": "28/03/2026",
+      "lieu": "Cazard",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d20",
+      "texte": "23/04/2026",
+      "lieu": "Cazard",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d21",
+      "texte": "30/04/2026",
+      "lieu": "Cazard",
+      "matchs": 1,
+      "reserve": false
+    }
+  ],
+  "equipesDuLieu": {},
+  "regleDuLieu": {},
+  "deplacementsLongs": {
+    "Salle des Remparts, La Tour-de-Peilz": [
+      "e10",
+      "e7",
+      "e8"
+    ]
+  },
+  "cases": {
+    "e0|d7": "indisponible",
+    "e0|d9": "indisponible",
+    "e1|d8": "indisponible",
+    "e1|d15": "indisponible",
+    "e2|d1": "indisponible",
+    "e3|d14": "indisponible",
+    "e3|d6": "indisponible",
+    "e3|d13": "indisponible",
+    "e3|d11": "indisponible",
+    "e4|d18": "indisponible",
+    "e4|d9": "indisponible",
+    "e4|d14": "indisponible",
+    "e5|d17": "indisponible",
+    "e5|d9": "indisponible",
+    "e6|d7": "indisponible",
+    "e6|d8": "indisponible",
+    "e6|d21": "indisponible",
+    "e7|d21": "indisponible",
+    "e8|d1": "indisponible",
+    "e8|d19": "indisponible",
+    "e9|d20": "indisponible",
+    "e9|d10": "indisponible",
+    "e9|d18": "indisponible",
+    "e10|d0": "indisponible",
+    "e10|d15": "indisponible",
+    "e10|d3": "indisponible",
+    "e10|d11": "indisponible",
+    "e8|d18": "joue",
+    "e4|d0": "joue"
+  },
+  "interdites": [
+    [
+      "e1",
+      "e5"
+    ],
+    [
+      "e0",
+      "e6"
+    ]
+  ],
+  "imposees": [
+    [
+      "e1",
+      "e10"
+    ]
+  ],
+  "fixes": [],
+  "objectifs": [
+    "matchs_bonus",
+    "ecart_matchs",
+    "ecart_matchs_equipes",
+    "varier_adversaires",
+    "deplacements",
+    "jours",
+    "nouvelles_affiches",
+    "regularite",
+    "ecart_engagements",
+    "ecart_engagements_equipes"
+  ],
+  "duree": "approfondi",
+  "saisonPrecedente": null
+}

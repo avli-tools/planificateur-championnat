@@ -1,0 +1,82 @@
+@startuml accueil-exemples
+title Accueil : une nouvelle saison ou un exemple par ligue (21 décembre 2026)
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam class<<nouveau>> {
+  BackgroundColor #E6F6FD
+  BorderColor #5BC5F1
+}
+hide empty members
+legend right
+  en cyan : nouveau ou changé le 21 décembre 2026
+  supprimé : lib/exemple.ts (Ligue A anonymisée)
+endlegend
+
+class "App" as App {
+  choisir(saison)
+}
+
+class "Accueil" as Accueil <<nouveau>> {
+  ecrans/accueil.tsx
+  --
+  + choisir(saison : Saison)
+  --
+  « Nouvelle saison », puis un bouton par exemple :
+  titre et son résumé
+}
+
+class "Exemple" as Exemple <<nouveau>> {
+  + id : "ligue-a" | "liju" | "liev" | "poussins"
+  + titre : string
+  + resume : string (lu dans les données, sans tirage)
+  + saison() : Saison
+}
+
+class "exemples.ts" as Exemples <<nouveau>> {
+  + EXEMPLES : Exemple[4]
+  --
+  équipes, dates, lieux et matchs de la saison
+  2025-2026 (planning staff) ; une graine par ligue ;
+  construire() : saisonVide, tirerContraintes,
+  puis normaliserSaison
+}
+
+class "aleatoire.ts" as Aleatoire <<nouveau>> {
+  + tirerContraintes(s, graine, quantites) : Saison
+  --
+  fonction pure : même graine, même saison
+}
+
+class "Quantites" as Quantites <<nouveau>> {
+  + indisponibles : [min, max] par équipe
+  + presences : nombre de J
+  + interdites : nombre
+  + imposees : nombre
+  + deplacements : nombre
+  + lieuxLointains : string[]
+}
+
+class "saisonVide()" as Vide
+class "valider(s)" as Valider
+class "normaliserSaison(s)" as Normaliser
+class "tests/pages/exemple-*.json" as Json <<nouveau>> {
+  figés par exemples.test.ts
+  (GOLDEN_UPDATE=1 les réécrit)
+}
+class "test_exemples_accueil.py" as Py <<nouveau>> {
+  web.check : aucun problème certain
+  is_feasible (HiGHS) : un calendrier valable
+}
+
+App *-- Accueil
+Accueil --> Exemples : lit EXEMPLES
+Accueil --> Vide : Nouvelle saison
+Exemples o-- "4" Exemple
+Exemple ..> Aleatoire : saison()
+Exemple ..> Vide : part de
+Aleatoire --> Quantites
+Exemple ..> Normaliser : saison()
+"exemples.test.ts" ..> Valider : aucune erreur\nde saisie
+"exemples.test.ts" ..> Json : fige
+Py --> Json
+@enduml

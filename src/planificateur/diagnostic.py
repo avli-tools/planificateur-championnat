@@ -90,6 +90,8 @@ def quick_checks(season: Season) -> list[str]:
                     "match(s) : il en faut une par match."
                 )
 
+    problems += _home_once_checks(season, available)
+
     low_helps = season.helps_bounds()[0] if helpers else 0
     engagements = m + low_helps
     what = "matchs et aides" if helpers else "matchs"
@@ -181,6 +183,35 @@ def _window_checks(season: Season, load: Load, places, what: str) -> list[str]:
     return problems
 
 
+def _home_once_checks(season: Season, available) -> list[str]:
+    """ADR 006: certain contradictions of matchs_dans_le_lieu."""
+    problems = []
+    couples = season.home_once_couples()
+    for team, venue in couples:
+        dates = season.venue_dates_of(venue)
+        must = f"{team} doit jouer au moins un match à {venue}, mais"
+        if not dates:
+            problems.append(f"{must} aucune date n'y a lieu.")
+        elif not any(available(team, date) for date in dates):
+            listed = ", ".join(format_date(date) for date in dates)
+            problems.append(f"{must} y est indisponible à toutes les dates ({listed}).")
+    for team in season.teams:
+        venues = [v for t, v in couples if t == team]
+        most = season.matches_per_team + (team in season.bonus)
+        if len(venues) > most:
+            problems.append(
+                f"{team} doit jouer dans {len(venues)} lieux, mais joue au plus {most} matchs."
+            )
+    for venue in dict.fromkeys(v for _, v in couples):
+        teams = [t for t, v in couples if v == venue]
+        places = season.match_size * sum(season.matches_on(d) for d in season.venue_dates_of(venue))
+        if places and len(teams) > places:
+            problems.append(
+                f"{venue} n'a que {places} places, mais {len(teams)} équipes doivent y jouer."
+            )
+    return problems
+
+
 def without(season: Season, dropped: list[SoftConstraint]) -> Season:
     """The season without the given local constraints."""
     keys = {s.key for s in dropped}
@@ -197,6 +228,8 @@ def without(season: Season, dropped: list[SoftConstraint]) -> Season:
         fixed_matches=tuple(x for x in season.fixed_matches if ("match_fixe", x) not in keys),
         home_exempt=season.home_exempt
         | frozenset(item for kind, item in keys if kind == "equipe_du_lieu"),
+        home_once_exempt=season.home_once_exempt
+        | frozenset(item for kind, item in keys if kind == "match_dans_le_lieu"),
     )
 
 

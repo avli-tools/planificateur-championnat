@@ -1,0 +1,244 @@
+{
+  "nom": "LIJU 2025-2026 — exemple, contraintes tirées au hasard",
+  "matchsParEquipe": 4,
+  "avecAide": true,
+  "aidesAuPlusJuste": true,
+  "aidesParEquipe": 1,
+  "chargeMatchs": {
+    "maximum": 3,
+    "jours": 31
+  },
+  "chargeEngagements": {
+    "maximum": 3,
+    "jours": 7
+  },
+  "plafondEcart": 21,
+  "equipes": [
+    {
+      "id": "e0",
+      "nom": "AMIS",
+      "bonus": false
+    },
+    {
+      "id": "e1",
+      "nom": "Beaulieu",
+      "bonus": false
+    },
+    {
+      "id": "e2",
+      "nom": "BRIC",
+      "bonus": false
+    },
+    {
+      "id": "e3",
+      "nom": "Camorra",
+      "bonus": false
+    },
+    {
+      "id": "e4",
+      "nom": "GAP",
+      "bonus": false
+    },
+    {
+      "id": "e5",
+      "nom": "GAP 2",
+      "bonus": false
+    },
+    {
+      "id": "e6",
+      "nom": "Michel",
+      "bonus": false
+    },
+    {
+      "id": "e7",
+      "nom": "NOM",
+      "bonus": false
+    },
+    {
+      "id": "e8",
+      "nom": "Roomies",
+      "bonus": false
+    }
+  ],
+  "lieux": [
+    "Cazard",
+    "Salle des Remparts, La Tour-de-Peilz",
+    "Aula de l'Élysée"
+  ],
+  "dates": [
+    {
+      "id": "d0",
+      "texte": "28/11/2025",
+      "lieu": "Cazard",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d1",
+      "texte": "06/12/2025",
+      "lieu": "Cazard",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d2",
+      "texte": "09/01/2026",
+      "lieu": "Cazard",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d3",
+      "texte": "10/01/2026",
+      "lieu": "Cazard",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d4",
+      "texte": "23/01/2026",
+      "lieu": "Cazard",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d5",
+      "texte": "30/01/2026",
+      "lieu": "Salle des Remparts, La Tour-de-Peilz",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d6",
+      "texte": "28/02/2026",
+      "lieu": "Cazard",
+      "matchs": 2,
+      "reserve": false
+    },
+    {
+      "id": "d7",
+      "texte": "06/03/2026",
+      "lieu": "Cazard",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d8",
+      "texte": "07/03/2026",
+      "lieu": "Cazard",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d9",
+      "texte": "14/03/2026",
+      "lieu": "Aula de l'Élysée",
+      "matchs": 2,
+      "reserve": false
+    },
+    {
+      "id": "d10",
+      "texte": "20/03/2026",
+      "lieu": "Cazard",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d11",
+      "texte": "21/03/2026",
+      "lieu": "Cazard",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d12",
+      "texte": "27/03/2026",
+      "lieu": "Cazard",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d13",
+      "texte": "28/03/2026",
+      "lieu": "Cazard",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d14",
+      "texte": "24/04/2026",
+      "lieu": "Cazard",
+      "matchs": 1,
+      "reserve": false
+    },
+    {
+      "id": "d15",
+      "texte": "25/04/2026",
+      "lieu": "Cazard",
+      "matchs": 1,
+      "reserve": false
+    }
+  ],
+  "equipesDuLieu": {},
+  "regleDuLieu": {},
+  "deplacementsLongs": {
+    "Salle des Remparts, La Tour-de-Peilz": [
+      "e6",
+      "e4"
+    ]
+  },
+  "cases": {
+    "e0|d14": "indisponible",
+    "e1|d11": "indisponible",
+    "e1|d10": "indisponible",
+    "e1|d12": "indisponible",
+    "e2|d6": "indisponible",
+    "e2|d5": "indisponible",
+    "e2|d2": "indisponible",
+    "e3|d0": "indisponible",
+    "e3|d12": "indisponible",
+    "e3|d1": "indisponible",
+    "e4|d13": "indisponible",
+    "e4|d15": "indisponible",
+    "e5|d2": "indisponible",
+    "e6|d3": "indisponible",
+    "e7|d5": "indisponible",
+    "e7|d9": "indisponible",
+    "e8|d7": "indisponible",
+    "e8|d15": "indisponible",
+    "e8|d13": "indisponible",
+    "e6|d13": "joue",
+    "e8|d0": "joue"
+  },
+  "interdites": [
+    [
+      "e3",
+      "e6"
+    ],
+    [
+      "e3",
+      "e8"
+    ]
+  ],
+  "imposees": [
+    [
+      "e1",
+      "e7"
+    ]
+  ],
+  "fixes": [],
+  "objectifs": [
+    "matchs_bonus",
+    "ecart_matchs",
+    "ecart_matchs_equipes",
+    "varier_adversaires",
+    "deplacements",
+    "jours",
+    "nouvelles_affiches",
+    "regularite",
+    "ecart_engagements",
+    "ecart_engagements_equipes"
+  ],
+  "duree": "approfondi",
+  "saisonPrecedente": null
+}

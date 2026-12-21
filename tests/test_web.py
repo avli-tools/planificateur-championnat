@@ -81,6 +81,49 @@ def test_helpers_reserve_bonus_venues_and_previous_pairs():
     assert any("Inconnue" in w for w in season.warnings)
 
 
+def test_venues_without_a_date_are_left_out():
+    # A date moved to another venue: its old column leaves the grid, but the page keeps
+    # what was ticked there, to show it again if a date comes back (21 December 2026).
+    data = page(
+        lieux=["Salle A", "Ailleurs"],
+        equipesDuLieu={"Salle A": ["e-a"], "Ailleurs": ["e-b"]},
+        deplacementsLongs={"Ailleurs": ["e-c"]},
+    )
+    season, _ = web.season_from_page(data)
+    assert season.home_once == {"Salle A": frozenset({"A"})}
+    assert season.long_trips == frozenset()
+
+    # A reserve date uses its venue, as in the page (lieuxUtilises).
+    data["dates"][4] |= {"reserve": True, "lieu": "Ailleurs"}
+    season, _ = web.season_from_page(data)
+    assert season.home_once == {"Salle A": frozenset({"A"}), "Ailleurs": frozenset({"B"})}
+    assert season.long_trips == {("C", "Ailleurs")}
+
+
+def test_the_rule_of_each_venue_sends_its_home_teams_to_one_key():
+    # ADR 006: "chaque_match" → equipes_du_lieu; "au_moins_un", or nothing → matchs_dans_le_lieu.
+    data = page(
+        lieux=["Salle A", "Ailleurs"],
+        equipesDuLieu={"Salle A": ["e-a", "e-b"], "Ailleurs": ["e-c"]},
+        regleDuLieu={"Salle A": "chaque_match"},
+    )
+    data["dates"][4]["lieu"] = "Ailleurs"
+    season, _ = web.season_from_page(data)
+    assert season.home_teams == {"Salle A": frozenset({"A", "B"})}
+    assert season.home_once == {"Ailleurs": frozenset({"C"})}
+    data["regleDuLieu"] = {"Salle A": "au_moins_un", "Ailleurs": "chaque_match"}
+    season, _ = web.season_from_page(data)
+    assert season.home_teams == {"Ailleurs": frozenset({"C"})}
+    assert season.home_once == {"Salle A": frozenset({"A", "B"})}
+
+
+@pytest.mark.parametrize("home", [{"Salle A": ["e-a"]}, {}])
+def test_an_unknown_rule_of_a_venue_is_a_page_error(home):
+    data = page(equipesDuLieu=home, regleDuLieu={"Salle A": "parfois"})
+    with pytest.raises(web.PageError, match="parfois"):
+        web.season_from_page(data)
+
+
 def test_a_fixed_number_of_helps():
     season, _ = web.season_from_page(page(aidesAuPlusJuste=False, aidesParEquipe=1))
     assert season.helps_per_team == 1
@@ -213,6 +256,26 @@ def test_an_impossible_season_is_reported():
     events = run(page(cases=cases))
     assert events[-1]["type"] == "impossible"
     assert events[-1]["problemes_certains"]
+
+
+def test_a_home_team_unavailable_at_every_date_of_its_venue_stops_the_page():
+    # ADR 006, section 6: a quick check stops the page before the diagnostic.
+    cases = {f"e-a|d-{i}": "indisponible" for i in range(1, 6)}
+    events = run(page(cases=cases, equipesDuLieu={"Salle A": ["e-a"]}))
+    assert events[-1]["type"] == "impossible"
+    assert any(
+        "A doit jouer au moins un match à Salle A" in p for p in events[-1]["problemes_certains"]
+    )
+
+
+def test_a_rule_on_a_venue_without_a_date_sends_nothing():
+    data = page(
+        lieux=["Salle A", "Ailleurs"],
+        equipesDuLieu={"Ailleurs": ["e-b"]},
+        regleDuLieu={"Ailleurs": "chaque_match"},
+    )
+    season, _ = web.season_from_page(data)
+    assert season.home_teams == {} and season.home_once == {}
 
 
 def test_time_per_objective_is_capped_at_twelve_hours_in_all():

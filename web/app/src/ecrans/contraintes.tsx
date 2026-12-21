@@ -1,81 +1,46 @@
 import { useState } from "react"
 import { Trash2 } from "lucide-react"
-import { CASE_VISIBLE, useGrilleClavier } from "@/components/grille-clavier"
+import { GrilleEtats } from "@/components/grille-etats"
+import { etatSuivant, type EtatsGrille } from "@/components/grille-etats-modele"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { aideEffective, equipesDuFixe, equipesParMatch, jourSemaine, type EtatCase, type MatchFixe, type Saison } from "@/lib/saison"
 import { ErreursOnglet, Section, type EcranProps } from "./commun"
 
-const SUIVANT: Record<string, EtatCase | undefined> = { "": "indisponible", indisponible: "joue", joue: undefined }
-const TEXTE: Record<string, string> = { "": "disponible", indisponible: "indisponible", joue: "doit jouer" }
+const ETATS_DISPONIBILITE: EtatsGrille = [
+  { valeur: "", texte: "disponible", contenu: "", classe: "bg-background text-muted-foreground hover:bg-muted" },
+  { valeur: "indisponible", texte: "indisponible", contenu: "I", classe: "bg-avli-gris text-white" },
+  { valeur: "joue", texte: "doit jouer", contenu: "J", classe: "bg-avli-cyan text-avli-noir" },
+]
 
-/** Grille équipes × dates (motif ARIA « grid », crochet partagé useGrilleClavier). */
+/** Grille équipes × dates : disponible, indisponible, doit jouer. */
 function Grille({ saison: s, modifier }: { saison: Saison; modifier: EcranProps["modifier"] }) {
-  const { ref: table, proprietes } = useGrilleClavier(s.equipes.length, s.dates.length)
-  const changer = (equipe: string, date: string) =>
-    modifier((x) => {
-      const cle = `${equipe}|${date}`
-      const cases = { ...x.cases }
-      const etat = SUIVANT[cases[cle] ?? ""]
-      if (etat) cases[cle] = etat
-      else delete cases[cle]
-      return { ...x, cases }
-    })
-
   return (
-    <div className="overflow-x-auto rounded-lg border border-border md:max-h-[32rem] md:overflow-auto">
-      <p id="grille-mode-emploi" className="sr-only">
-        Une ligne par équipe, une colonne par date. Les flèches déplacent d'une case, Début et Fin vont au bout de la
-        ligne, Page précédente et Page suivante au bout de la colonne, Ctrl+Début et Ctrl+Fin à la première et à la
-        dernière case. Entrée ou Espace change l'état : disponible, indisponible, doit jouer.
-      </p>
-      <table ref={table} role="grid" aria-label="Disponibilités des équipes" aria-describedby="grille-mode-emploi"
-        aria-rowcount={s.equipes.length + 1} aria-colcount={s.dates.length + 1} className="border-collapse text-sm">
-        <thead>
-          <tr role="row">
-            <th role="columnheader" scope="col" className="sticky top-0 left-0 z-20 bg-muted p-2 text-left">Équipe</th>
-            {s.dates.map((d) => (
-              <th key={d.id} role="columnheader" scope="col" className="sticky top-0 z-10 bg-muted p-1 font-medium">
-                <span className="block whitespace-nowrap [writing-mode:vertical-rl] rotate-180">
-                  <span className="sr-only">{jourSemaine(d.texte)} </span>{d.texte}
-                </span>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {s.equipes.map((e, i) => (
-            <tr key={e.id} role="row">
-              <th role="rowheader" scope="row" className="sticky left-0 z-10 max-w-28 truncate bg-background p-2 text-left font-medium sm:max-w-48" title={e.nom}>{e.nom}</th>
-              {s.dates.map((d, j) => {
-                const etat = s.cases[`${e.id}|${d.id}`] ?? ""
-                return (
-                  <td key={d.id} role="gridcell" className="border border-border p-0">
-                    <button
-                      type="button"
-                      {...proprietes(i, j)}
-                      onClick={() => changer(e.id, d.id)}
-                      aria-label={`${e.nom}, ${jourSemaine(d.texte)} ${d.texte} : ${TEXTE[etat]}`}
-                      className={
-                        `flex size-8 items-center justify-center text-xs font-bold ${CASE_VISIBLE} ` +
-                        (etat === "indisponible"
-                          ? "bg-avli-gris text-white"
-                          : etat === "joue"
-                            ? "bg-avli-cyan text-avli-noir"
-                            : "bg-background text-muted-foreground hover:bg-muted")
-                      }
-                    >
-                      {etat === "indisponible" ? "I" : etat === "joue" ? "J" : ""}
-                    </button>
-                  </td>
-                )
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <GrilleEtats
+      id="grille-disponibilites"
+      libelle="Disponibilités des équipes"
+      description="Une ligne par équipe, une colonne par date."
+      enteteLignes="Équipe"
+      lignes={s.equipes}
+      colonnes={s.dates.map((d) => ({
+        id: d.id,
+        nom: `${jourSemaine(d.texte)} ${d.texte}`,
+        entete: <><span className="sr-only">{jourSemaine(d.texte)} </span>{d.texte}</>,
+      }))}
+      etats={ETATS_DISPONIBILITE}
+      valeur={(e, d) => s.cases[`${e}|${d}`] ?? ""}
+      onActiver={(e, d) =>
+        modifier((x) => {
+          const cle = `${e}|${d}`
+          const cases = { ...x.cases }
+          const suivant = etatSuivant(ETATS_DISPONIBILITE, cases[cle] ?? "") as EtatCase | ""
+          if (suivant) cases[cle] = suivant
+          else delete cases[cle]
+          return { ...x, cases }
+        })
+      }
+    />
   )
 }
 
