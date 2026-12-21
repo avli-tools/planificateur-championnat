@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // La grille à états partagée par les disponibilités et les lieux (21 décembre 2026).
-import { act, cleanup, render, screen } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useState } from "react"
 import { afterEach, describe, expect, it } from "vitest"
@@ -91,5 +91,47 @@ describe("GrilleEtats", () => {
   it("affiche l'en-tête des lignes et ceux des colonnes", () => {
     render(<Banc />)
     expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Essai", "G", "D"])
+  })
+})
+
+describe("cadre ajusté au tableau et ombres de débordement", () => {
+  const cadre = () => screen.getByRole("grid").parentElement as HTMLElement
+  const dimensions = (el: HTMLElement, d: Record<string, number>) => {
+    for (const [cle, valeur] of Object.entries(d)) Object.defineProperty(el, cle, { configurable: true, value: valeur })
+  }
+
+  it("le cadre prend la largeur du tableau, au plus celle de la page", () => {
+    render(<Banc />)
+    const enveloppe = cadre().parentElement as HTMLElement
+    expect(enveloppe.className).toContain("w-fit")
+    expect(enveloppe.className).toContain("max-w-full")
+  })
+
+  it("une ombre à droite tant qu'il reste des colonnes cachées, au bord de la colonne fixe une fois défilé", () => {
+    render(<Banc />)
+    const c = cadre()
+    dimensions(c, { scrollWidth: 800, clientWidth: 300, scrollLeft: 0, scrollHeight: 200, clientHeight: 200, scrollTop: 0 })
+    fireEvent.scroll(c)
+    expect(c.dataset.droite).toBe("true")
+    expect(c.dataset.gauche).toBe("false")
+    expect(c.dataset.haut).toBe("false")
+    const ombre = document.querySelector("[data-ombre=droite]") as HTMLElement
+    expect(ombre.getAttribute("aria-hidden")).toBe("true")
+    expect(ombre.className).toContain("opacity-100")
+
+    dimensions(c, { scrollLeft: 500, scrollTop: 0 })
+    fireEvent.scroll(c)
+    expect(c.dataset.droite).toBe("false")
+    expect(c.dataset.gauche).toBe("true")
+    expect(ombre.className).toContain("opacity-0")
+  })
+
+  it("une ombre sous les en-têtes une fois défilé vers le bas", () => {
+    render(<Banc />)
+    const c = cadre()
+    dimensions(c, { scrollWidth: 300, clientWidth: 300, scrollLeft: 0, scrollHeight: 900, clientHeight: 400, scrollTop: 50 })
+    fireEvent.scroll(c)
+    expect(c.dataset.haut).toBe("true")
+    expect(c.dataset.droite).toBe("false")
   })
 })
