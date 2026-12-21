@@ -1,0 +1,37 @@
+@startuml etats-correction
+title Corrections d'un calendrier affiché : etatCorrection (ADR 004)
+hide empty description
+[*] --> Planning : initialiser\n(termine, arrete, « L'afficher »)
+Planning --> [*] : Recommencer, ou lancer un calcul
+state Planning {
+  [*] --> calcule
+  [*] --> corrige : corrige gardé\n(historique vide)
+  state calcule : affiché = calculé (par valeur)
+  state corrige : affiché ≠ calculé (par valeur)
+  calcule --> corrige : correction
+  corrige --> corrige : correction,\nou Annuler (reste différent)
+  corrige --> calcule : Annuler (retombe sur le calculé),\n« Revenir au calendrier calculé »,\nou correction qui compense
+  ||
+  [*] --> sans_choix
+  sans_choix --> match_choisi : case J, J2 ou JA
+  sans_choix --> aide_choisie : case A
+  sans_choix --> sans_choix : case vide (message)
+  match_choisi --> aide_choisie : case de M qui porte aussi A
+  match_choisi --> sans_choix : Échap, case de M, autre case de sa date,\ncorrection faite, Annuler, Revenir
+  match_choisi --> match_choisi : J d'un autre match de la même date, J2,\nou date pleine à plusieurs matchs (message)
+  aide_choisie --> sans_choix : Échap, la case A elle-même,\ncorrection faite, Annuler, Revenir
+  aide_choisie --> aide_choisie : autre case d'une autre date (message)
+  ||
+  [*] --> aucune : calculé sur la saison du calcul
+  [*] --> en_cours : sinon
+  aucune --> en_cours : nouvelle version\n(planning ou saison de référence)
+  en_cours --> en_cours : nouvelle version
+  en_cours --> faite : vérification reçue (même version)
+  en_cours --> echouee : ok: false
+  echouee --> en_cours : Réessayer, ou nouvelle version
+  faite --> en_cours : nouvelle version
+  en_cours --> aucune : retour au calculé\nsur la saison du calcul
+  faite --> aucune : retour au calculé\nsur la saison du calcul
+  echouee --> aucune : retour au calculé\nsur la saison du calcul
+}
+@enduml

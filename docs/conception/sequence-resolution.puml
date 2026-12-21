@@ -1,0 +1,54 @@
+@startuml sequence-resolution
+title resolution.solve : optimisation lexicographique, quel que soit le solveur
+autonumber
+
+actor "cli / page web" as caller
+participant "resolution" as res
+participant "solveur" as fac
+participant "model: SolverModel\n(CpSatModel ou HighsModel)" as m
+participant "moteur\n(CP-SAT ou HiGHS)" as eng
+participant "validateur" as val
+
+caller -> res : solve(season, options)
+res -> fac : build(season, options.solver)
+fac -> fac : import paresseux du module du solveur
+fac -> m ** : variables et contraintes obligatoires\n(seuils d'écart par fenêtres, sans rangs)
+fac --> res : model
+
+loop pour chaque spec de solveur.STAGES (dans l'ordre)
+  res -> m : objective(spec.name)
+  m -> m : créer les termes à la demande\n(rangs seulement pour "regularity")
+  m --> res : expr
+  res -> m : optimize(expr, spec.maximize, options)
+  m -> eng : 1. objectif (setObjective / maximize)\n2. point de départ creux sur match et organizes\n3. solve, limite de temps, graine
+  eng --> m : statut moteur, solution
+  m -> m : status_of(statut, solution ?)\nretenir match/organizes comme prochain départ
+  m --> res : Outcome(status, value)
+  alt status == "impossible"
+    res --> caller : Result("impossible")
+  else status == "inconnu"
+    alt aucune étape réussie
+      res --> caller : Result("inconnu")
+    else
+      res -> res : statut "faisable", garder\nle calendrier de l'étape précédente
+      note right : sortie de la boucle
+    end
+  else "optimal" ou "faisable"
+    res -> m : fixtures()
+    m --> res : calendrier
+    res -> val : summarize(season, calendrier)
+    val --> res : summary
+    res -> res : value = spec.measure(season, summary)\nstages += Stage(label, value, proven = optimal)
+    res -> m : add(expr >= value × diviseur)\n(<= si minimisation)
+  end
+end
+res --> caller : Result(status, fixtures, stages)
+
+== is_feasible ==
+caller -> res : is_feasible(season, options)
+res -> fac : build(season, options.solver)
+res -> m : optimize(None, options)
+note right : objectif nul pour les deux solveurs
+m --> res : Outcome
+res --> caller : True si optimal/faisable,\nFalse si impossible, None si inconnu
+@enduml

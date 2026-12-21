@@ -1,0 +1,53 @@
+@startuml sequence-resolution-v2
+title solve(season, options, on_progress) : objectifs dans l'ordre du YAML
+autonumber
+participant "resolution" as R
+participant "objectifs" as O
+participant "solveur\n(façade)" as F
+participant "SeasonModel" as M
+participant "Backend\n(CP-SAT ou HiGHS)" as B
+participant "validateur" as V
+participant "appelant\n(CLI ou page web)" as U
+
+R -> O : active(season)
+O --> R : noms (ordre du YAML, sans ceux sans données)
+R -> F : build(season, options.solver, relax_local=False)
+F -> M : SeasonModel(season, backend importé paresseusement)
+M -> B : variables (x, aide, jouer, joue, bonus),\ncontraintes obligatoires (capacité, aide, bonus, équipes du lieu)
+F --> R : model
+loop pour chaque nom, i = 1..n
+  R -> U : on_progress(i, n, libellé, restant)
+  R -> O : CRITERIA[nom].build(model)
+  O -> M : memo(gaps / ranks / sommes)
+  M -> B : variables auxiliaires (une seule fois)
+  O --> R : expr
+  alt is_constant(expr)
+    R -> R : étape mesurée sur le calendrier final, prouvée
+  else
+  R -> M : optimize(expr, maximize, options)\n(limite = part de l'étape + temps cédé par les précédentes)
+  M -> B : hint(x, aide, bonus du calendrier précédent), solve
+  B --> M : Outcome(status, value)
+  M --> R : Outcome
+  alt impossible
+    R -> U : on_progress(n, n, "Terminé", 0)
+    R --> U : Result("impossible")
+  else rien trouvé dans le temps
+    R -> U : on_progress(n, n, "Terminé", 0)
+    R --> U : Result("faisable" avec l'étape précédente, ou "inconnu")
+  else trouvé
+    R -> M : fixtures()
+    R -> V : score(season, fixtures)[nom]
+    V --> R : valeur mesurée
+    R -> R : Stage(nom, libellé, valeur,\nsolver_value = value / divisor, prouvée)
+    R -> M : add(expr >= borne) ou add(expr <= borne)\n(figer avant l'objectif suivant)
+  end
+  end
+end
+opt aucun calendrier (objectifs: [] ou toutes les étapes constantes)
+  R -> M : optimize(None, options)
+  R -> M : fixtures()
+end
+R -> V : score des étapes constantes
+R -> U : on_progress(n, n, "Terminé", 0)
+R --> U : Result
+@enduml

@@ -1,0 +1,56 @@
+@startuml composants-grille
+title Grille du calendrier : qui fait quoi (ADR 004)
+skinparam componentStyle rectangle
+skinparam shadowing false
+skinparam component<<nouveau>> {
+  BackgroundColor #E6F6FD
+  BorderColor #5BC5F1
+}
+legend right
+  en cyan : nouveau ou changé par l'ADR 004
+endlegend
+
+package "Page (fil principal)" {
+  [EcranCalcul\nsaison de référence (400 ms),\ndirect au tic d'horloge, Figer] <<nouveau>> as Ecran
+  [etatCalcul\nréducteur de l'ADR 003] as Calcul
+  [etatCorrection\ninitialiser, calculé, affiché, historique,\nchoix, référence, version, vérification] <<nouveau>> as Correction
+  [grille.ts\nequipesDe, planningDe, lignesDe, casesCalendrier,\ndeplacer, echanger, changerAide, echangerAides,\ndoitAfficher, saisonDeReference] <<nouveau>> as Grille
+  [GrilleCalendrier (memo)\nlégende, ligne de la case active,\nfondu motion-safe] <<nouveau>> as Composant
+  [Tableau par date\nchoix « Équipe aide »] <<nouveau>> as Tableau
+  [useGrilleClavier\nmotif ARIA grid, aller(i, j),\nscroll-margin] <<nouveau>> as Clavier
+  [EcranContraintes\npasse au crochet] <<nouveau>> as Contraintes
+  [ClientMoteur\n+ verifierCalendrier : ok ou raison] <<nouveau>> as Client
+  [evenements.ts\nverifier_calendrier, calendrier_verifie] <<nouveau>> as Types
+  [localStorage\ncalendrier + corrige\n(planning, dernier résultat vérifié)] <<nouveau>> as Stockage
+  [annoncer (App)\nzone vivante unique] as Annonce
+}
+
+package "Worker module" {
+  [moteur.worker.ts\n+ verifier_calendrier] <<nouveau>> as Worker
+}
+
+package "Pyodide (Python)" {
+  [web.check_schedule\nne lève pas ; règles situées,\nvaleurs, lignes (bonus), CSV, Markdown] <<nouveau>> as Check
+  [validateur.violations\nViolation(message, teams, dates) ;\ncheck = leurs messages] <<nouveau>> as Violations
+  [validateur.score\net bonus_matches] as Score
+  [export.markdown\n+ intitulé des avertissements] <<nouveau>> as Export
+}
+
+Ecran --> Calcul : actions du calcul
+Ecran --> Correction : initialiser, choisir, viser, annuler,\nrevenir, référence, vérification reçue
+Ecran --> Composant : saison, cases
+Ecran --> Tableau : lignes, aides
+Ecran --> Grille : casesCalendrier, doitAfficher,\nsaisonDeReference
+Ecran --> Annonce : messages du geste,\nrésultat de vérification
+Composant --> Clavier
+Contraintes --> Clavier
+Correction --> Grille : corrections pures
+Ecran --> Client : verifierCalendrier
+Client --> Types
+Ecran --> Stockage : calculé et corrigé
+Client ..> Worker : verifier_calendrier /\ncalendrier_verifie
+Worker --> Check
+Check --> Violations
+Check --> Score
+Check --> Export
+@enduml

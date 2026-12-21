@@ -140,6 +140,7 @@ Options :
 | `--sortie DOSSIER` | écrit les fichiers dans ce dossier                                      |
 | `--temps-max S`    | temps de calcul maximal par objectif, en secondes (30 par défaut)       |
 | `--graine N`       | graine aléatoire du solveur                                             |
+| `--solveur NOM`    | `cp-sat` (OR-Tools, par défaut) ou `highs` (prototype, voir plus bas)   |
 
 Pour 22 dates et 11 équipes, comptez quelques minutes. L'outil indique pour chaque objectif si la valeur est prouvée optimale ou si c'est la meilleure trouvée dans le temps imparti ; augmenter `--temps-max` peut alors l'améliorer.
 
@@ -157,8 +158,10 @@ Organisation du code (`src/planificateur/`) :
 | --------------- | ------------------------------------------------------------------------ |
 | `config.py`     | lecture et validation du YAML, messages d'erreur                         |
 | `noms.py`       | suggestion du nom d'équipe le plus proche                                |
+| `solveur.py`    | ce que les solveurs partagent : étapes, contraintes locales, interface   |
 | `modele.py`     | modèle CP-SAT : variables, contraintes, termes des objectifs             |
-| `resolution.py` | résolution objectif par objectif                                         |
+| `modele_highs.py` | modèle HiGHS (MILP), sans OR-Tools, prévu pour Pyodide                 |
+| `resolution.py` | résolution objectif par objectif, quel que soit le solveur               |
 | `diagnostic.py` | explication des cas impossibles                                          |
 | `validateur.py` | vérification indépendante d'un calendrier (sans OR-Tools)                |
 | `export.py`     | export Markdown et CSV                                                   |
@@ -178,6 +181,7 @@ Les tests couvrent chaque contrainte (un cas qui réussit, un cas qui échoue), 
 - [x] Générer le calendrier 2026-2027
 - [ ] Vérifier un calendrier retouché à la main (`planificateur verifier saison.yaml calendrier.csv`)
 - [ ] Accélérer la preuve d'optimalité des objectifs de départage
+- [ ] Version web statique (Pyodide et HiGHS) : prototype du solveur HiGHS fait, voir `docs/conception/adr-001-solveur-highs.md`
 
 ## Historique
 

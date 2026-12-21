@@ -7,6 +7,7 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "highspy==1.13.1",  # la version de Pyodide 314 : tests et navigateur identiques (ADR 003)
     "ortools>=9.15.6755",
     "pyyaml>=6.0.3",
 ]
@@ -29,6 +30,9 @@ ignore = ["RUF001", "RUF002", "RUF003", "E501"]  # E501 : le formateur gère la 
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Les tests marqués « lent » (saison d'exemple complète) se lancent avec : pytest -m lent
+addopts = "-m 'not lent'"
+markers = ["lent: résolution de la saison d'exemple complète, plusieurs minutes"]
 
 [dependency-groups]
 dev = [

@@ -1,0 +1,73 @@
+@startuml sequence-calcul-web
+title Un calcul dans la page : vérification, étapes, arrêt (ADR 003, état du 21 décembre 2026)
+autonumber
+actor "Responsable" as P
+participant "EcranCalcul" as E
+participant "ClientMoteur" as C
+participant "worker\n(le seul vivant)" as W
+participant "web.py" as Y
+participant "resolution" as R
+participant "validateur" as V
+participant "HighsBackend" as H
+
+note over C : le worker chargé pour check sert aussi au calcul ;\nchaque demande porte un numéro, les réponses périmées sont ignorées
+P -> E : Lancer le calcul
+E -> C : lancer(page JSON, avec la durée)
+C -> W : run(page, requete)
+W -> Y : run(page, send)
+Y -> Y : season_from_page : Season + Index (identifiants)
+alt erreurs de saison
+  Y --> C : erreurs (par onglet)
+  C --> E : refusee (le run s'arrête là)
+else problèmes évidents (quick_checks)
+  Y --> C : impossible (problemes_certains)
+  C --> E : impossible (le run s'arrête là)
+end
+Y -> Y : temps par objectif = min(durée, 12 h / n)\ndeadline = maintenant + 12 h
+Y --> C : signe_de_vie
+Y -> R : solve(season, Options(deadline, on_tick), on_progress, on_schedule, on_stage)
+loop chaque objectif i, tant que la deadline n'est pas passée
+  R -> Y : on_progress(i, n, nom, restant)
+  Y --> C : etape (nom, secondes_restantes)
+  R -> H : solve(expr, ..., on_tick, on_solution)\n(temps de l'étape + reste des étapes prouvées, borné par la deadline ;\nabonné pour ce run seulement)
+  loop pendant HiGHS
+    H -> Y : on_tick
+    Y --> C : signe_de_vie (au plus toutes les 5 s)
+    H -> R : on_solution(valeurs)
+    R -> V : check, score de fixtures_from(valeurs)
+    alt valable et meilleur que le dernier envoyé,\nsur les objectifs atteints dans l'ordre
+      R -> Y : on_schedule(i, calendrier, non prouvé)
+      Y --> C : calendrier (valeurs, lignes avec identifiants, CSV, Markdown)
+      C --> E : écouter → localStorage
+    end
+  end
+  R -> V : check, score du calendrier de fin d'étape
+  alt meilleur que le dernier envoyé
+    R -> Y : on_schedule(i, calendrier, prouvé ou non)
+    Y --> C : calendrier (valeurs, lignes avec identifiants, CSV, Markdown)
+  else le dernier envoyé est au moins aussi bon (ADR 001)
+    R -> R : garder le calendrier envoyé : résultat, valeur figée,\nprouvée seulement si égale à celle du solveur
+    R -> H : hint, via SeasonModel.start_from(calendrier envoyé)\n(point de départ de l'étape suivante)
+  end
+  R -> Y : on_stage(Stage)
+  Y --> C : etape_finie (nom, valeur, prouvée)
+end
+alt calcul mené à son terme
+  Y --> C : fin (statut, étapes)
+  C --> E : termine, ou sans_resultat s'il n'y a aucun calendrier
+  C -> W : terminate() ; le prochain worker naîtra à la demande suivante
+else la personne arrête
+  P -> E : Arrêter et garder le meilleur calendrier
+  E -> C : arreter()
+  C -> W : terminate()
+  C --> E : arrete (dernier calendrier reçu), ou sans_resultat s'il n'y en a aucun
+else le solveur prouve qu'aucun calendrier n'existe
+  Y --> C : impossible (problemes_certains vide)
+  C --> E : impossible
+end
+note over Y #EEEEEE
+  reporté (ADR 003) : diagnose avec deadline de 30 min,
+  possibilités avec identifiants, calendrier provisoire,
+  résumé dans « calendrier »
+end note
+@enduml

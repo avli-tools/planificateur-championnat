@@ -1,0 +1,131 @@
+@startuml classes
+title Planificateur : deux solveurs derrière une interface fine
+skinparam classAttributeIconSize 0
+hide empty members
+
+package "partagé (Python pur, tourne dans Pyodide)" {
+  class Options <<frozen>> {
+    time_limit: float = 30
+    seed: int = 0
+    workers: int = 0
+    solver: str = "cp-sat"
+    --
+    __post_init__() : refuse un solveur inconnu
+  }
+  class Result {
+    status: str
+    fixtures: list[Fixture]
+    stages: list[Stage]
+    found: bool
+  }
+  class Stage <<frozen>> {
+    label: str
+    value: float
+    proven: bool
+  }
+  class StageSpec <<frozen>> {
+    name: str
+    label: str
+    maximize: bool
+    measure(season, summary) : float
+    divisor(season) : int
+  }
+  class Outcome <<frozen>> {
+    status: str
+    value: float | None
+    --
+    "optimal" | "faisable"
+    | "impossible" | "inconnu"
+  }
+  class SoftConstraint <<frozen>> {
+    kind: str
+    item: object
+    description: str
+    key: tuple
+  }
+  interface SolverModel <<Protocol>> {
+    season: Season
+    soft: list[SoftConstraint]
+    kept: dict[key, var]
+    --
+    add(constraint)
+    objective(name: str) : expr
+    optimize(expr | None, maximize: bool, options) : Outcome
+    fixtures() : list[Fixture]
+    dropped() : list[SoftConstraint]
+  }
+
+  class "solveur" as solveur_module <<module>> {
+    SOLVERS = ("cp-sat", "highs")
+    STAGES: list[StageSpec]
+    local_constraints(season) : list[SoftConstraint]
+    build(season, solver, relax_local=False) : SolverModel
+  }
+  class "resolution" as resolution_module <<module>> {
+    solve(season, options) : Result
+    is_feasible(season, options) : bool | None
+  }
+  class "diagnostic" as diagnostic_module <<module>> {
+    quick_checks(season)
+    minimal_relaxations(season, options) : list | None
+    diagnose(season, options) : Diagnosis
+    _structural(season, options)
+  }
+}
+
+package "CP-SAT (OR-Tools, hors navigateur)" {
+  class CpSatModel {
+    - model: cp_model.CpModel
+    - solver: cp_model.CpSolver | None
+    match, plays, organizes
+    --
+    optimize : clear_hints, indices sur match/organizes,
+    clear_objective si expr is None
+  }
+}
+
+package "HiGHS (highspy, Pyodide)" {
+  class HighsModel {
+    - highs: highspy.Highs (silencieux, threads = 1)
+    - start: list[(index, valeur)] | None
+    match, organizes, z (seuils)
+    rangs créés au premier objective("regularity")
+    --
+    optimize : setObjective, puis setSolution creux,
+    puis solve
+  }
+  class "modele_highs" as modele_highs_module <<module>> {
+    status_of(model_status, has_solution) : str
+  }
+}
+
+SolverModel <|.. CpSatModel
+SolverModel <|.. HighsModel
+HighsModel ..> modele_highs_module : status_of
+solveur_module ..> CpSatModel : import paresseux\n(seulement si "cp-sat")
+solveur_module ..> HighsModel : import paresseux\n(seulement si "highs")
+solveur_module ..> SoftConstraint : crée
+solveur_module o-- StageSpec
+resolution_module ..> solveur_module : build, STAGES
+resolution_module ..> Result
+Result o-- Stage
+SolverModel ..> Outcome
+SolverModel o-- SoftConstraint
+diagnostic_module ..> solveur_module : build(relax_local=True)\nlocal_constraints
+diagnostic_module ..> resolution_module : solve, is_feasible
+
+note bottom of solveur_module
+  Aucun import d'ortools au niveau du module :
+  importer planificateur ne charge jamais OR-Tools.
+end note
+note right of StageSpec
+  La valeur d'une étape est mesurée sur le
+  calendrier (validateur.summarize), pas lue
+  dans l'objectif : avec HiGHS, l'objectif
+  d'une solution non prouvée peut sous-estimer.
+end note
+note right of SoftConstraint
+  Ne contient plus la variable du solveur.
+  Chaque modèle garde kept[key].
+end note
+@enduml

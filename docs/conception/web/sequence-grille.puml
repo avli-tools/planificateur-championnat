@@ -1,0 +1,50 @@
+@startuml sequence-grille
+title Grille du calendrier : en direct, puis une correction (ADR 004)
+autonumber
+actor "Responsable" as P
+participant "GrilleCalendrier" as G
+participant "EcranCalcul" as E
+participant "etatCorrection" as R
+participant "ClientMoteur" as C
+participant "worker" as W
+participant "web.py" as Y
+participant "validateur" as V
+
+== Pendant le calcul (lecture seule) ==
+C --> E : calendrier (lignes), gardé comme « reçu »
+loop tic d'horloge (1 s)
+  alt grille non figée et doitAfficher(dernier, maintenant)
+    E -> G : cases du plus récent (fondu sauf au premier affichage)
+    G -> G : span des cases changées : fondu\n(motion-safe ; bouton stable, focus gardé)
+  end
+end
+
+== Sur le calendrier affiché (correction) ==
+E -> R : initialiser(calcul, corrigé gardé ?)
+E -> E : saison de référence :\nactuelle si compatible, sinon du calcul
+E -> R : référence (version + 1 si changée)
+P -> G : Entrée sur la case J de GIN le 03/12
+G -> E : case activée
+E -> R : choisir(GIN, 03/12)
+R --> E : choix : match GIN – U'Nyon
+E --> P : annoncer : « visez une autre date… »
+P -> G : Entrée sur une case J le 12/12
+G -> E : case activée
+E -> R : viser(La Clim, 12/12)
+R -> R : table de décision : echanger\nhistorique + 1, version + 1, choix vidé
+R --> E : planning affiché, version
+E -> E : localStorage : corrige (tout de suite)
+E -> G : cases (mode correction)
+E --> P : « Matchs échangés » ; « Vérification… »
+E -> C : verifierCalendrier(référence, lignes)
+C -> W : verifier_calendrier (requete)
+W -> Y : check_schedule(page, lignes)
+Y -> V : violations, score, bonus_matches
+Y --> W : règles situées, valeurs, lignes, CSV, Markdown\n(ou erreur)
+W --> C : calendrier_verifie (requete)
+C --> E : { ok: true, ... } ou { ok: false, raison }
+E -> R : vérification reçue (version)
+R --> E : ignorée si la version a changé ;\nsinon cases marquées
+E -> E : localStorage : dernier résultat vérifié
+E --> P : annoncer une fois : « 2 règles cassées »\nou « Toutes les règles sont respectées »
+@enduml

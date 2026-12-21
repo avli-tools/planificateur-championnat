@@ -1,0 +1,32 @@
+@startuml activite-diagnostic-v2
+title Diagnostic d'une saison impossible (v2)
+start
+:quick_checks(season);
+note right
+  Minimum de matchs d'une date :
+  min_d = max(0, matchs totaux - capacité des autres dates)
+  (0 dès qu'il y a des dates en trop).
+  Il faut 2 × min_d équipes disponibles, + 1 si aide et min_d > 0.
+  Équipes du lieu disponibles >= min_d.
+  Fenêtres de charge avec min_d ; charge des engagements
+  seulement si définie.
+end note
+:minimal_relaxations(season, options);
+if (temps épuisé ?) then (oui)
+  :Diagnosis(unknown = True);
+  stop
+elseif (une relaxation trouvée ?) then (oui)
+  :options = listes minimales de règles locales
+  (indisponibilité, présence, rencontre,
+  équipe du lieu pour une date entière :
+  SoftConstraint("equipe_du_lieu", (lieu, date)),
+  without() l'ajoute à Season.home_exempt);
+  :without(season, options[0]);
+  :solve() du calendrier provisoire;
+else (non)
+  :_structural(season) : charges, capacité,
+  sans supposer charge_engagements ni aide;
+endif
+:report(diagnosis);
+stop
+@enduml

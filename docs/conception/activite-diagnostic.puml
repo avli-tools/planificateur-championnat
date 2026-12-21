@@ -1,0 +1,55 @@
+@startuml activite-diagnostic
+title diagnostic.diagnose : expliquer pourquoi aucun calendrier n'existe
+
+start
+:quick_checks(season)
+(sans solveur);
+partition "minimal_relaxations" {
+  :model = solveur.build(season, solver, relax_local=True)
+  (chaque contrainte locale reçoit kept[key]);
+  if (model.soft est vide ?) then (oui)
+    :options = [];
+  else (non)
+    :dropped = somme(1 - kept[s.key]);
+    :outcome = model.optimize(dropped, minimiser);
+    if (outcome.status ?) then (inconnu)
+      :options = None
+      (temps écoulé, on ne sait pas);
+    elseif () then (impossible)
+      :options = [];
+    else (trouvé)
+      :model.add(dropped == outcome.value);
+      repeat
+        :options += model.dropped();
+        if (3 options ?) then (oui)
+          break
+        endif
+        :model.add(somme(kept des contraintes de cette option) >= 1);
+      repeat while (model.optimize(None) trouve ?) is (oui) not (non)
+    endif
+  endif
+}
+if (options ?) then (None)
+  :unknown = True
+  (le rapport dit de réessayer avec plus de temps);
+elseif () then (non vide)
+  :fallback = solve(without(season, options[0]), options);
+else (vide)
+  partition "_structural" {
+    :bare = without(season, local_constraints(season))
+    (aucun modèle construit pour lister les contraintes);
+    repeat :pour charge_engagements puis charge_matchs;
+      :extra = 1;
+      repeat
+        if (is_feasible(bare avec maximum + extra)) then (oui)
+          :noter la limite suffisante;
+          break
+        endif
+        :extra += 1;
+      repeat while (extra <= 3 ?) is (oui) not (non)
+    repeat while (autre charge ?) is (oui) not (non)
+  }
+endif
+:Diagnosis(checks, options, structural, fallback, unknown);
+stop
+@enduml

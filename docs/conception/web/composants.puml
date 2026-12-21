@@ -1,0 +1,65 @@
+@startuml composants-web
+title Version web : qui fait quoi (ADR 003, état du 15 décembre 2026)
+skinparam componentStyle rectangle
+skinparam shadowing false
+skinparam component<<reporte>> {
+  BackgroundColor #EEEEEE
+  BorderColor #999999
+  FontColor #777777
+  BorderStyle dashed
+}
+legend right
+  en gris pointillé : reporté après la première version
+  (ADR 003, « Reporté après la première version »)
+endlegend
+
+package "Page (fil principal)" {
+  [App\nonglets, adresse, bandeau] as App
+  [valider(saison)\nerreurs immédiates par champ] as Valider
+  [EcranCalcul\naffichage des états ; vérification\n400 ms après la dernière saisie] as Ecran
+  [etatCalcul(etat, action)\nréducteur pur] as Reducteur
+  [ClientMoteur\nnuméro de requête, un seul worker,\nfermé après un calcul, recréé à la demande] as Client
+  [localStorage\nmeilleur calendrier, une clé par saison] as Stockage
+  [migrer(saison)\nversion du format] <<reporte>> as Migrer
+}
+
+package "Worker module (un seul vivant)" {
+  [moteur.worker.ts\ncheck tant qu'on édite, puis run] as Worker
+}
+
+package "Pyodide (Python)" {
+  [web.py\nseason_from_page, Index,\ncheck, run, traduction des erreurs] as Web
+  [config.parse\nprevious_pairs] as Config
+  [resolution.solve\non_schedule : vérifié, mesuré,\nmeilleur sur les objectifs atteints\non_stage] as Resolution
+  [validateur\ncheck, score] as Validateur
+  [diagnostic.quick_checks\nproblèmes évidents] as Rapide
+  [diagnostic.diagnose\npossibilités, calendrier provisoire] <<reporte>> as Diagnostic
+  [SeasonModel\noptimize : deadline, rappels\nfixtures_from(valeurs)] as Modele
+  [HighsBackend\nsolve(..., on_tick, on_solution)\nabonné le temps d'un run()] as Highs
+  [export\ncsv_text, markdown] as Export
+}
+
+cloud "jsDelivr\nPyodide 314.0.8" as CDN
+
+App --> Valider
+App ..> Migrer
+App --> Ecran
+Ecran --> Client : verifier(page)\nlancer(page)\narreter()
+Client ..> Ecran : écouter(événement)
+Ecran --> Reducteur : action
+Reducteur --> Ecran : état
+Ecran --> Stockage : à chaque « calendrier »
+Client ..> Worker : check | run (page JSON, requete)
+Worker ..> Client : événements (requete, phase)
+Worker --> CDN : import pyodide.mjs\n(sans la saison)
+Worker --> Web : check(page)\nrun(page, send)
+Web --> Config
+Web --> Rapide
+Web --> Resolution
+Web ..> Diagnostic
+Web --> Export
+Resolution --> Modele
+Resolution --> Validateur
+Diagnostic ..> Resolution
+Modele --> Highs
+@enduml
