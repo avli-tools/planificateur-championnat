@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { casesCalendrier, cleMatch, type Planning, type RegleSituee } from "@/calcul/grille"
 import { saisonVide, type Saison } from "@/lib/saison"
 import { GrilleCalendrier } from "./grille-calendrier"
+import { CASE_VISIBLE } from "./grille-clavier"
 
 afterEach(cleanup)
 
@@ -197,5 +198,34 @@ describe("GrilleCalendrier", () => {
     monte({ exposerAller: (f) => { aller = f } })
     act(() => aller?.(2, 1))
     expect(document.activeElement).toBe(caseDe("C", "10/12/2026"))
+  })
+})
+
+describe("GrilleCalendrier dans la zone défilante", () => {
+  it("la colonne des équipes ne dépasse pas la marge de défilement des cases (CASE_VISIBLE)", () => {
+    monte()
+    expect(screen.getAllByRole("rowheader")[0].querySelector("span")?.className.split(" ")).toEqual(
+      expect.arrayContaining(["max-w-24", "sm:max-w-44"])
+    )
+    expect(CASE_VISIBLE).toContain("scroll-ml-28")
+    expect(CASE_VISIBLE).toContain("sm:scroll-ml-48")
+  })
+
+  it("le cadre prend la largeur du tableau ; la vue n'est pas un arrêt de tabulation", () => {
+    monte()
+    const grille = screen.getByRole("grid")
+    const racine = grille.closest("[data-slot=scroll-area]") as HTMLElement
+    expect(racine.className.split(" ")).toEqual(expect.arrayContaining(["w-fit", "max-w-full"]))
+    expect(grille.closest("[data-slot=scroll-area-viewport]")?.getAttribute("tabindex")).toBe("-1")
+    expect(grille.querySelectorAll('[tabindex="0"]')).toHaveLength(1)
+  })
+
+  it("les en-têtes collants portent l'ombre qui apparaît une fois défilé", () => {
+    monte()
+    const [coin, ...dates] = screen.getAllByRole("columnheader")
+    expect(coin.className).toContain("group-data-[overflow-x-start]/cadre:after:opacity-100")
+    expect(dates[0].className).toContain("group-data-[overflow-y-start]/cadre:after:opacity-100")
+    expect(screen.getAllByRole("rowheader")[0].className).toContain("group-data-[overflow-x-start]/cadre:after:opacity-100")
+    expect(document.querySelector("[data-ombre=droite]")?.getAttribute("aria-hidden")).toBe("true")
   })
 })

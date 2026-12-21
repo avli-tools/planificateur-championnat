@@ -5,6 +5,7 @@ import { Lock } from "lucide-react"
 import { memo, useEffect, useMemo, useState } from "react"
 import { ecartsMinimaux, etiquetteCase, type CaseCalendrier, type RegleSituee } from "@/calcul/grille"
 import { aideEffective, jourSemaine, type Saison } from "@/lib/saison"
+import { CadreGrille, OMBRE_COLONNE, OMBRE_ENTETE } from "./cadre-grille"
 import { CASE_VISIBLE, useGrilleClavier } from "./grille-clavier"
 
 export type GrilleCalendrierProps = {
@@ -125,7 +126,7 @@ function Grille({
   return (
     <div className="space-y-2">
       <Legende avecAide={aideEffective(s)} />
-      <div className="overflow-x-auto rounded-lg border border-border md:max-h-[36rem] md:overflow-auto">
+      <CadreGrille aDesCases={s.equipes.length > 0 && (cases.size > 0 || colonnesEcart.length > 0)} hauteur="md:max-h-[36rem]">
         <p id="calendrier-mode-emploi" className="sr-only">
           Une ligne par équipe, une colonne par date. Les flèches déplacent d'une case, Début et Fin vont au bout de la
           ligne, Page précédente et Page suivante au bout de la colonne. Les dernières colonnes donnent, pour chaque
@@ -141,12 +142,12 @@ function Grille({
           className="border-collapse text-sm">
           <thead>
             <tr role="row">
-              <th role="columnheader" scope="col" className="sticky top-0 left-0 z-20 bg-muted p-2 text-left">Équipe</th>
+              <th role="columnheader" scope="col" className={`sticky top-0 left-0 z-20 bg-muted p-2 text-left ${OMBRE_COLONNE}`}>Équipe</th>
               {s.dates.map((d) => {
                 const r = parDate(d.id)
                 return (
                   <th key={d.id} role="columnheader" scope="col" title={d.lieu} aria-describedby={decrites(r)}
-                    className="sticky top-0 z-10 bg-muted p-1 font-medium">
+                    className={`sticky top-0 z-10 bg-muted p-1 font-medium ${OMBRE_ENTETE}`}>
                     <span className="block whitespace-nowrap [writing-mode:vertical-rl] rotate-180">
                       <span className="sr-only">{jourSemaine(d.texte)} </span>
                       {d.texte}
@@ -158,7 +159,7 @@ function Grille({
               })}
               {colonnesEcart.map((k) => (
                 <th key={k} role="columnheader" scope="col"
-                  className="sticky top-0 z-10 w-28 bg-muted p-2 text-left align-bottom text-xs font-medium">
+                  className={`sticky top-0 z-10 w-28 bg-muted p-2 text-left align-bottom text-xs font-medium ${OMBRE_ENTETE}`}>
                   {ENTETE_ECART[k]}
                 </th>
               ))}
@@ -170,9 +171,14 @@ function Grille({
               return (
                 <tr key={e.id} role="row">
                   <th role="rowheader" scope="row" title={e.nom} aria-describedby={decrites(r)}
-                    className="sticky left-0 z-10 max-w-28 truncate bg-background p-2 text-left font-medium sm:max-w-48">
-                    {e.nom}
-                    {r.length > 0 && <span aria-hidden> !</span>}
+                    className={`sticky left-0 z-10 bg-background p-2 text-left font-medium ${OMBRE_COLONNE}`}>
+                    {/* La troncature sur le span : sur la cellule, elle couperait l'ombre. */}
+                    {/* 24 + p-2 = 28 (44 + p-2 = 48) : la largeur que vise CASE_VISIBLE. Le « ! »
+                        reste visible même quand le nom est tronqué. */}
+                    <span className="flex max-w-24 sm:max-w-44">
+                      <span className="truncate">{e.nom}</span>
+                      {r.length > 0 && <span aria-hidden className="shrink-0">&nbsp;!</span>}
+                    </span>
                   </th>
                   {s.dates.map((d, j) => {
                     const cle = `${e.id}|${d.id}`
@@ -230,7 +236,7 @@ function Grille({
             })}
           </tbody>
         </table>
-      </div>
+      </CadreGrille>
       <p data-testid="case-active" aria-hidden className="min-h-5 text-sm">{caseActive && etiquetteCase(s, caseActive, false)}</p>
     </div>
   )

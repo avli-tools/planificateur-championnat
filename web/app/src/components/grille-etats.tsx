@@ -2,7 +2,7 @@
 // Entrée ou Espace (motif ARIA « grid », crochet partagé useGrilleClavier). Elle sert aux
 // disponibilités (équipes × dates) et aux lieux (équipes × lieux).
 import type { ReactNode } from "react"
-import { ScrollArea } from "@/components/ui/scroll-area"
+import { CadreGrille, OMBRE_COLONNE, OMBRE_ENTETE } from "./cadre-grille"
 import { CASE_VISIBLE, useGrilleClavier } from "./grille-clavier"
 import { modeEmploi, type EtatsGrille } from "./grille-etats-modele"
 
@@ -29,18 +29,7 @@ export function GrilleEtats({ id, libelle, description, enteteLignes, lignes, co
   const parValeur = new Map(etats.map((e) => [e.valeur, e]))
 
   return (
-    // Le cadre prend la largeur du tableau, au plus celle de la page : il défile alors.
-    // Avec des cases, la vue n'est pas un arrêt de tabulation : la case tabulable de la grille
-    // y suffit, et le défilement suit le focus (CASE_VISIBLE). Sans case, Base UI la rend
-    // tabulable dès qu'elle déborde, pour lire les en-têtes au clavier.
-    <ScrollArea
-      className="w-fit max-w-full overflow-hidden rounded-lg border border-border"
-      vue={{
-        ...(lignes.length && colonnes.length ? { tabIndex: -1 } : {}),
-        className: "md:max-h-[32rem] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
-      }}
-      decor={OMBRE_DROITE}
-    >
+    <CadreGrille aDesCases={lignes.length > 0 && colonnes.length > 0} hauteur="md:max-h-[32rem]">
         <p id={`${id}-mode-emploi`} className="sr-only">{modeEmploi(description, etats)}</p>
         <table ref={table} role="grid" aria-label={libelle} aria-describedby={`${id}-mode-emploi`}
           aria-rowcount={lignes.length + 1} aria-colcount={colonnes.length + 1} className="border-collapse text-sm">
@@ -60,8 +49,9 @@ export function GrilleEtats({ id, libelle, description, enteteLignes, lignes, co
             {lignes.map((l, i) => (
               <tr key={l.id} role="row">
                 <th role="rowheader" scope="row" className={`sticky left-0 z-10 bg-background p-2 text-left font-medium ${OMBRE_COLONNE}`} title={l.nom}>
-                  {/* La troncature sur le span : sur la cellule, elle couperait l'ombre. */}
-                  <span className="block max-w-28 truncate sm:max-w-48">{l.nom}</span>
+                  {/* La troncature sur le span (sur la cellule, elle couperait l'ombre) ; 24 + p-2 = 28
+                      (44 + p-2 = 48) : la largeur que vise CASE_VISIBLE. */}
+                  <span className="block max-w-24 truncate sm:max-w-44">{l.nom}</span>
                 </th>
                 {colonnes.map((c, j) => {
                   const etat = parValeur.get(valeur(l.id, c.id)) ?? etats[0]
@@ -85,28 +75,6 @@ export function GrilleEtats({ id, libelle, description, enteteLignes, lignes, co
             ))}
           </tbody>
         </table>
-    </ScrollArea>
+    </CadreGrille>
   )
 }
-
-// Il reste des colonnes à droite : décoratif, l'information est aussi dans la barre de défilement.
-const OMBRE_DROITE = (
-  <div
-    aria-hidden="true"
-    data-ombre="droite"
-    className={
-      "pointer-events-none absolute top-0 right-0 bottom-0 w-6 bg-linear-to-l from-avli-noir/15 to-transparent " +
-      "opacity-0 motion-safe:transition-opacity group-data-[overflow-x-end]/cadre:opacity-100 " +
-      "group-data-[has-overflow-x]/cadre:bottom-6 group-data-[has-overflow-y]/cadre:right-6"
-    }
-  />
-)
-
-// Ombres des en-têtes fixes une fois défilé : le contenu passe dessous. Un dégradé sur un
-// pseudo-élément, car Chrome ne dessine pas box-shadow sur une cellule en border-collapse.
-const OMBRE_COLONNE =
-  "after:pointer-events-none after:absolute after:inset-y-0 after:-right-2 after:w-2 after:bg-linear-to-r " +
-  "after:from-avli-noir/20 after:to-transparent after:opacity-0 group-data-[overflow-x-start]/cadre:after:opacity-100"
-const OMBRE_ENTETE =
-  "after:pointer-events-none after:absolute after:inset-x-0 after:-bottom-2 after:h-2 after:bg-linear-to-b " +
-  "after:from-avli-noir/20 after:to-transparent after:opacity-0 group-data-[overflow-y-start]/cadre:after:opacity-100"
